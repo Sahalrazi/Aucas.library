@@ -8,7 +8,14 @@ function responseStub() {
     statusCode: 200,
     status(code) { this.statusCode = code; return this; },
     setHeader(name, value) { this.headers[name] = value; },
-    end(value) { this.body = JSON.parse(value); }
+    end(value) {
+      this.rawBody = value;
+      if (Buffer.isBuffer(value)) {
+        this.body = value;
+      } else {
+        this.body = JSON.parse(value);
+      }
+    }
   };
 }
 
@@ -37,34 +44,46 @@ test("login rejects invalid credentials and returns a signed token for valid cre
   assert.ok(accepted.body.token);
 });
 
-test("library API requires a valid session and persists the shared state through Supabase", async () => {
+test("library API requires a valid session and stores shared state in Neon", async () => {
   process.env.LIBRARY_USERNAME = "test-admin";
   process.env.LIBRARY_SESSION_SECRET = "test-secret-that-is-long-enough";
-  process.env.SUPABASE_URL = "https://example.supabase.co";
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "server-only-key";
+  process.env.DATABASE_URL = "postgresql://test-connection";
+  const database = require("../api/_database");
+  const originalGetSql = database.getSql;
+  const calls = [];
+  const data = { members: [], records: [], departments: ["BCA"], deleted: [] };
+  database.getSql = connectionString => {
+    assert.equal(connectionString, process.env.DATABASE_URL);
+    return async (strings, ...values) => {
+      const query = strings.join("?");
+      calls.push({ query, values });
+      return query.includes("SELECT") ? [{ payload: data }] : [];
+    };
+  };
   const handler = require("../api/library");
 
-  const denied = responseStub();
-  await handler({ method: "GET", headers: {} }, denied);
-  assert.equal(denied.statusCode, 401);
-
-  const expired = responseStub();
-  await handler({
-    method: "GET",
-    headers: { authorization: `Bearer ${makeToken(Date.now() - 1)}` }
-  }, expired);
-  assert.equal(expired.statusCode, 401);
-
-  const calls = [];
-  const previousFetch = global.fetch;
-  global.fetch = async (url, options) => {
-    calls.push({ url, options });
-    return { ok: true, json: async () => [] };
-  };
-
   try {
+    const denied = responseStub();
+    await handler({ method: "GET", headers: {} }, denied);
+    assert.equal(denied.statusCode, 401);
+
+    const expired = responseStub();
+    await handler({
+      method: "GET",
+      headers: { authorization: `Bearer ${makeToken(Date.now() - 1)}` }
+    }, expired);
+    assert.equal(expired.statusCode, 401);
+
+    const loaded = responseStub();
+    await handler({
+      method: "GET",
+      headers: { authorization: `Bearer ${makeToken()}` }
+    }, loaded);
+    assert.equal(loaded.statusCode, 200);
+    assert.deepEqual(loaded.body.data, data);
+    assert.match(calls[0].query, /SELECT payload FROM library_state/);
+
     const saved = responseStub();
-    const data = { members: [], records: [], departments: ["BCA"], deleted: [] };
     await handler({
       method: "PUT",
       headers: { authorization: `Bearer ${makeToken()}` },
@@ -72,9 +91,8 @@ test("library API requires a valid session and persists the shared state through
     }, saved);
     assert.equal(saved.statusCode, 200);
     assert.equal(saved.body.saved, true);
-    assert.equal(calls[0].options.method, "POST");
-    assert.match(calls[0].url, /library_state\?on_conflict=id$/);
-    assert.equal(calls[0].options.headers.apikey, "server-only-key");
+    assert.match(calls[1].query, /INSERT INTO library_state/);
+    assert.equal(calls[1].values[0], JSON.stringify(data));
 
     const invalid = responseStub();
     await handler({
@@ -83,25 +101,74 @@ test("library API requires a valid session and persists the shared state through
       body: { data: { members: [] } }
     }, invalid);
     assert.equal(invalid.statusCode, 400);
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
+
+    delete process.env.DATABASE_URL;
+    const unconfigured = responseStub();
+    await handler({
+      method: "GET",
+      headers: { authorization: `Bearer ${makeToken()}` }
+    }, unconfigured);
+    assert.equal(unconfigured.statusCode, 503);
   } finally {
-    global.fetch = previousFetch;
+    process.env.DATABASE_URL = "postgresql://test-connection";
+    database.getSql = originalGetSql;
   }
 });
 
-test("photo API stores valid images and rejects unauthenticated uploads", async () => {
+test("photo API stores valid images in Vercel Blob and rejects unauthenticated uploads", async () => {
   process.env.LIBRARY_USERNAME = "test-admin";
   process.env.LIBRARY_SESSION_SECRET = "test-secret-that-is-long-enough";
-  process.env.SUPABASE_URL = "https://example.supabase.co";
-  process.env.SUPABASE_SERVICE_ROLE_KEY = "server-only-key";
+  process.env.BLOB_READ_WRITE_TOKEN = "test-token";
+  const blobSdk = require("@vercel/blob");
+  const originalPut = blobSdk.put;
+  const originalGet = blobSdk.get;
+  const uploads = [];
+  const reads = [];
+  blobSdk.put = async (...args) => {
+    uploads.push(args);
+    return { pathname: "library-photos/library-photo.png" };
+  };
+  blobSdk.get = async (...args) => {
+    reads.push(args);
+    return {
+      statusCode: 200,
+      blob: { contentType: "image/png" },
+      stream: new Response(Buffer.from("photo-bytes")).body
+    };
+  };
   const handler = require("../api/photo");
-  const denied = responseStub();
-  await handler({ method: "POST", headers: {}, body: { photo: "data:image/png;base64,iVBORw0KGgo=" } }, denied);
-  assert.equal(denied.statusCode, 401);
 
-  const previousFetch = global.fetch;
-  global.fetch = async () => ({ ok: true });
   try {
+    const denied = responseStub();
+    await handler({ method: "POST", headers: {}, body: { photo: "data:image/png;base64,iVBORw0KGgo=" } }, denied);
+    assert.equal(denied.statusCode, 401);
+
+    const deniedRead = responseStub();
+    await handler({ method: "GET", headers: {}, query: { pathname: "library-photos/library-photo.png" } }, deniedRead);
+    assert.equal(deniedRead.statusCode, 401);
+
+    const read = responseStub();
+    await handler({
+      method: "GET",
+      headers: { authorization: `Bearer ${makeToken()}` },
+      query: { pathname: "library-photos/library-photo.png" }
+    }, read);
+    assert.equal(read.statusCode, 200);
+    assert.equal(read.headers["Content-Type"], "image/png");
+    assert.equal(read.headers["Cache-Control"], "private, no-store");
+    assert.equal(read.body.toString(), "photo-bytes");
+    assert.deepEqual(reads[0], ["library-photos/library-photo.png", { access: "private" }]);
+
+    const invalidPath = responseStub();
+    await handler({
+      method: "GET",
+      headers: { authorization: `Bearer ${makeToken()}` },
+      query: { pathname: "library-photos/../private.png" }
+    }, invalidPath);
+    assert.equal(invalidPath.statusCode, 400);
+    assert.equal(reads.length, 1);
+
     const accepted = responseStub();
     await handler({
       method: "POST",
@@ -109,8 +176,11 @@ test("photo API stores valid images and rejects unauthenticated uploads", async 
       body: { photo: "data:image/png;base64,iVBORw0KGgo=" }
     }, accepted);
     assert.equal(accepted.statusCode, 200);
-    assert.match(accepted.body.url, /library-photos\/.+\.png$/);
+    assert.equal(accepted.body.pathname, "library-photos/library-photo.png");
+    assert.match(uploads[0][0], /^library-photos\/.+\.png$/);
+    assert.equal(uploads[0][2].access, "private");
   } finally {
-    global.fetch = previousFetch;
+    blobSdk.put = originalPut;
+    blobSdk.get = originalGet;
   }
 });

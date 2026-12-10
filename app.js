@@ -28,6 +28,8 @@ const personForm = document.getElementById("personForm");
 const photoInput = document.getElementById("photoInput");
 let photoData = "";
 let saveQueue = Promise.resolve();
+const privatePhotoUrls = new Map();
+const privatePhotoRequests = new Map();
 
 function currentLibraryData() {
   return { members: state.members, records: state.records, departments: state.departments, deleted: state.deleted };
@@ -62,7 +64,46 @@ async function apiRequest(path, options = {}) {
 
 async function uploadPhoto(dataUrl) {
   const result = await apiRequest("/api/photo", { method: "POST", body: JSON.stringify({ photo: dataUrl }) });
-  return result.url;
+  return result.pathname;
+}
+
+function loadPrivatePhoto(pathname) {
+  if (privatePhotoUrls.has(pathname)) return Promise.resolve(privatePhotoUrls.get(pathname));
+  if (privatePhotoRequests.has(pathname)) return privatePhotoRequests.get(pathname);
+
+  const request = (async () => {
+    const token = sessionStorage.getItem("campusLibraryToken");
+    if (!token) throw new Error("Please sign in again to view photos.");
+    const response = await fetch(`/api/photo?pathname=${encodeURIComponent(pathname)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: "no-store"
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.error || `Photo request failed (${response.status})`);
+    }
+    const objectUrl = URL.createObjectURL(await response.blob());
+    privatePhotoUrls.set(pathname, objectUrl);
+    document.querySelectorAll("img[data-private-photo]").forEach(image => {
+      if (image.dataset.privatePhoto === pathname) image.src = objectUrl;
+    });
+    return objectUrl;
+  })().finally(() => privatePhotoRequests.delete(pathname));
+
+  privatePhotoRequests.set(pathname, request);
+  return request;
+}
+
+function hydratePrivatePhotos(container = document) {
+  container.querySelectorAll("img[data-private-photo]").forEach(image => {
+    const pathname = image.dataset.privatePhoto;
+    const objectUrl = privatePhotoUrls.get(pathname);
+    if (objectUrl) {
+      image.src = objectUrl;
+    } else {
+      loadPrivatePhoto(pathname).catch(error => showToast(`Photo could not be loaded: ${error.message}`));
+    }
+  });
 }
 
 async function saveData() {
@@ -120,7 +161,7 @@ function initials(name) {
 
 function avatar(member) {
   return member.photo
-    ? `<div class="member-avatar"><img src="${member.photo}" alt=""></div>`
+    ? `<div class="member-avatar"><img data-private-photo="${escapeHtml(member.photo)}" alt=""></div>`
     : `<div class="member-avatar">${escapeHtml(initials(member.name))}</div>`;
 }
 
@@ -427,6 +468,7 @@ function render() {
   if (state.page === "records") renderRecords();
   if (state.page === "about") renderAbout();
   document.querySelector(".sidebar")?.classList.remove("open");
+  hydratePrivatePhotos();
 }
 
 function openPersonModal(type) {
@@ -454,6 +496,7 @@ function openRecycleBin() {
   content.innerHTML = state.deleted.length
     ? `<div class="recycle-list">${state.deleted.map(member => `<div class="recycle-row">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(member.department)} · ${escapeHtml(member.type)}</small></div><button class="small-button whatsapp" data-restore-member="${member.id}">Restore</button></div>`).join("")}</div>`
     : `<div class="empty-state"><strong>Recycle bin is empty</strong>Deleted members will appear here.</div>`;
+  hydratePrivatePhotos(content);
   recycleModal.classList.add("open");
   recycleModal.setAttribute("aria-hidden", "false");
 }
@@ -468,9 +511,10 @@ function openMemberDetails(member) {
   const detailModal = document.getElementById("detailModal");
   const content = document.getElementById("detailContent");
   const photo = member.photo
-    ? `<div class="detail-photo"><img src="${member.photo}" alt="${escapeHtml(member.name)}"></div>`
+    ? `<div class="detail-photo"><img data-private-photo="${escapeHtml(member.photo)}" alt="${escapeHtml(member.name)}"></div>`
     : `<div class="detail-photo">${escapeHtml(initials(member.name))}</div>`;
   content.innerHTML = `<div class="detail-profile">${photo}<div><h3>${escapeHtml(member.name)}</h3><p class="detail-role">${escapeHtml(member.type)} · ${escapeHtml(member.department)}</p><div class="detail-info"><div class="detail-row"><span>Department</span><strong>${escapeHtml(member.department)}</strong></div><div class="detail-row"><span>Year</span><strong>${escapeHtml(member.year || "Faculty")}</strong></div><div class="detail-row"><span>Phone</span><strong>+${escapeHtml(member.phone)}</strong></div></div><button class="button primary" style="width:100%;margin-top:18px" data-detail-whatsapp="${member.id}">Send WhatsApp Message</button></div></div>`;
+  hydratePrivatePhotos(content);
   detailModal.classList.add("open");
   detailModal.setAttribute("aria-hidden", "false");
 }
