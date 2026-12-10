@@ -1,9 +1,19 @@
 const storageKeys = { members: "campusLibraryMembers", records: "campusLibraryRecords", departments: "campusLibraryDepartments", deleted: "campusLibraryDeleted" };
+const defaultLibraryData = () => ({ members: [], records: [], departments: ["BCA", "BBA", "BCOM", "BSC", "BA English", "Other"], deleted: [] });
+function readLocalLibraryData() {
+  try {
+    return {
+      members: JSON.parse(localStorage.getItem(storageKeys.members) || "[]"),
+      records: JSON.parse(localStorage.getItem(storageKeys.records) || "[]"),
+      departments: JSON.parse(localStorage.getItem(storageKeys.departments) || '["BCA","BBA","BCOM","BSC","BA English","Other"]'),
+      deleted: JSON.parse(localStorage.getItem(storageKeys.deleted) || "[]")
+    };
+  } catch {
+    return defaultLibraryData();
+  }
+}
 const state = {
-  members: JSON.parse(localStorage.getItem(storageKeys.members) || "[]"),
-  records: JSON.parse(localStorage.getItem(storageKeys.records) || "[]"),
-  departments: JSON.parse(localStorage.getItem(storageKeys.departments) || '["BCA","BBA","BCOM","BSC","BA English","Other"]'),
-  deleted: JSON.parse(localStorage.getItem(storageKeys.deleted) || "[]"),
+  ...readLocalLibraryData(),
   page: "home",
   deptFilter: "",
   search: "",
@@ -17,17 +27,87 @@ const personModal = document.getElementById("personModal");
 const personForm = document.getElementById("personForm");
 const photoInput = document.getElementById("photoInput");
 let photoData = "";
+let saveQueue = Promise.resolve();
 
-function saveData() {
+function currentLibraryData() {
+  return { members: state.members, records: state.records, departments: state.departments, deleted: state.deleted };
+}
+
+function cacheLibraryData(data) {
   try {
-    localStorage.setItem(storageKeys.members, JSON.stringify(state.members));
-    localStorage.setItem(storageKeys.records, JSON.stringify(state.records));
-    localStorage.setItem(storageKeys.departments, JSON.stringify(state.departments));
-    localStorage.setItem(storageKeys.deleted, JSON.stringify(state.deleted));
-  } catch (error) {
-    showToast("Storage is full. Remove large photos or export a backup.");
+    localStorage.setItem(storageKeys.members, JSON.stringify(data.members));
+    localStorage.setItem(storageKeys.records, JSON.stringify(data.records));
+    localStorage.setItem(storageKeys.departments, JSON.stringify(data.departments));
+    localStorage.setItem(storageKeys.deleted, JSON.stringify(data.deleted));
+  } catch {
+    showToast("Local cache is full; cloud save will still be attempted.");
   }
+}
+
+async function apiRequest(path, options = {}) {
+  const token = sessionStorage.getItem("campusLibraryToken");
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options.headers
+    },
+    cache: "no-store"
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || `Request failed (${response.status})`);
+  return result;
+}
+
+async function uploadPhoto(dataUrl) {
+  const result = await apiRequest("/api/photo", { method: "POST", body: JSON.stringify({ photo: dataUrl }) });
+  return result.url;
+}
+
+async function saveData() {
+  const snapshot = structuredClone(currentLibraryData());
   updateReminderCount();
+  saveQueue = saveQueue.catch(() => {}).then(async () => {
+    await apiRequest("/api/library", { method: "PUT", body: JSON.stringify({ data: snapshot }) });
+  });
+  try {
+    await saveQueue;
+    cacheLibraryData(snapshot);
+    return true;
+  } catch (error) {
+    showToast(`Cloud save failed: ${error.message}`);
+    return false;
+  }
+}
+
+async function loadCloudData() {
+  const cached = currentLibraryData();
+  const hasLibraryData = cached.members.length > 0 || cached.records.length > 0 || cached.deleted.length > 0;
+  const hasCustomDepartments = JSON.stringify(cached.departments) !== JSON.stringify(defaultLibraryData().departments);
+  const hadCachedData = hasLibraryData || hasCustomDepartments;
+  const result = await apiRequest("/api/library");
+  if (result.data) {
+    state.members = result.data.members || [];
+    state.records = result.data.records || [];
+    state.departments = result.data.departments || defaultLibraryData().departments;
+    state.deleted = result.data.deleted || [];
+    cacheLibraryData(currentLibraryData());
+    return;
+  }
+  if (!hadCachedData) {
+    Object.assign(state, defaultLibraryData());
+    return;
+  }
+  const initialData = cached;
+  for (const member of [...initialData.members, ...initialData.deleted]) {
+    if (member.photo?.startsWith("data:image/")) member.photo = await uploadPhoto(member.photo);
+  }
+  state.members = initialData.members;
+  state.records = initialData.records;
+  state.departments = initialData.departments;
+  state.deleted = initialData.deleted;
+  if (!await saveData()) throw new Error("Could not migrate local library data to the cloud.");
 }
 
 function escapeHtml(value) {
@@ -61,25 +141,6 @@ function statusFor(record) {
 
 function personName(record) {
   return state.members.find(member => member.id === record.memberId)?.name || "Unknown member";
-}
-
-function seedData() {
-  if (state.members.length || state.records.length) return;
-  state.members = [
-    { id: "m1", type:"student", name:"Sahal Rasheed", department:"BCA", year:"First Year", phone:"919876543210", photo:"" },
-    { id: "m2", type:"student", name:"Afina Asal", department:"BBA", year:"Third Year", phone:"919876543211", photo:"" },
-    { id: "m3", type:"student", name:"Anjana Kumar", department:"B.Com", year:"Second Year", phone:"919876543212", photo:"" },
-    { id: "m4", type:"teacher", name:"Dr. Arun Menon", department:"BCA", year:"", phone:"919876543213", photo:"" }
-  ];
-  const today = new Date();
-  const due = new Date(today); due.setDate(today.getDate() + 7);
-  const past = new Date(today); past.setDate(today.getDate() - 3);
-  state.records = [
-    { id:"r1", memberId:"m1", book:"Database System Concepts", issueDate: today.toISOString().slice(0,10), dueDate:due.toISOString().slice(0,10), returned:false },
-    { id:"r2", memberId:"m2", book:"Principles of Management", issueDate:past.toISOString().slice(0,10), dueDate:past.toISOString().slice(0,10), returned:false },
-    { id:"r3", memberId:"m3", book:"Financial Accounting", issueDate:past.toISOString().slice(0,10), dueDate:due.toISOString().slice(0,10), returned:true, returnedDate:today.toISOString().slice(0,10) }
-  ];
-  saveData();
 }
 
 function icon(name) {
@@ -460,10 +521,19 @@ photoInput.addEventListener("change", event => {
   reader.readAsDataURL(file);
 });
 
-personForm.addEventListener("submit", event => {
+personForm.addEventListener("submit", async event => {
   event.preventDefault();
   const data = new FormData(personForm);
   const type = data.get("type");
+  let photo = photoData;
+  if (photoData.startsWith("data:image/")) {
+    try {
+      photo = await uploadPhoto(photoData);
+    } catch (error) {
+      showToast(`Photo upload failed: ${error.message}`);
+      return;
+    }
+  }
   const member = {
     id: `m${Date.now()}`,
     type,
@@ -471,10 +541,13 @@ personForm.addEventListener("submit", event => {
     department: data.get("department"),
     year: type === "student" ? data.get("year") : "",
     phone: data.get("phone").trim(),
-    photo: photoData
+    photo
   };
   state.members.push(member);
-  saveData();
+  if (!await saveData()) {
+    state.members = state.members.filter(item => item.id !== member.id);
+    return;
+  }
   closePersonModal();
   state.page = type === "student" ? "students" : "teachers";
   state.deptFilter = "";
@@ -482,11 +555,18 @@ personForm.addEventListener("submit", event => {
   showToast(`${member.name} added successfully`);
 });
 
-document.addEventListener("click", event => {
+function closeMobileNavigation() {
+  document.querySelector(".sidebar").classList.remove("open");
+  document.getElementById("navBackdrop").classList.remove("open");
+  document.getElementById("mobileMenu").setAttribute("aria-expanded", "false");
+  document.getElementById("mobileMenu").setAttribute("aria-label", "Open navigation");
+}
+
+document.addEventListener("click", async event => {
   const pageButton = event.target.closest("[data-page]");
-  if (pageButton) { state.page = pageButton.dataset.page; state.search = ""; state.deptFilter = ""; document.getElementById("globalSearch").value = ""; render(); }
+  if (pageButton) { state.page = pageButton.dataset.page; state.search = ""; state.deptFilter = ""; document.getElementById("globalSearch").value = ""; closeMobileNavigation(); render(); }
   const pageLink = event.target.closest("[data-page-link]");
-  if (pageLink) { state.page = pageLink.dataset.pageLink; state.search = ""; render(); }
+  if (pageLink) { state.page = pageLink.dataset.pageLink; state.search = ""; closeMobileNavigation(); render(); }
   const openPerson = event.target.closest("[data-open-person]");
   if (openPerson) openPersonModal(openPerson.dataset.openPerson);
   if (event.target.closest("[data-close-modal]")) closePersonModal();
@@ -511,14 +591,20 @@ document.addEventListener("click", event => {
   if (returnButton) {
     const record = state.records.find(item => item.id === returnButton.dataset.return);
     if (record) {
+      const previous = { returned: record.returned, returnedDate: record.returnedDate };
       record.returned = true;
       record.returnedDate = new Date().toISOString().slice(0,10);
-      saveData(); render(); showToast(`"${record.book}" marked as returned`);
+      if (await saveData()) {
+        render();
+        showToast(`"${record.book}" marked as returned`);
+      } else Object.assign(record, previous);
     }
   }
   const returnAll = event.target.closest("[data-return-all]");
   if (returnAll) {
     const member = state.members.find(item => item.id === returnAll.dataset.returnAll);
+    const previous = state.records.filter(record => record.memberId === member?.id && !record.returned)
+      .map(record => ({ record, returned: record.returned, returnedDate: record.returnedDate }));
     const today = new Date().toISOString().slice(0,10);
     let count = 0;
     state.records.forEach(record => {
@@ -529,9 +615,10 @@ document.addEventListener("click", event => {
       }
     });
     if (count) {
-      saveData();
-      render();
-      showToast(`${count} books marked as returned`);
+      if (await saveData()) {
+        render();
+        showToast(`${count} books marked as returned`);
+      } else previous.forEach(item => Object.assign(item.record, { returned: item.returned, returnedDate: item.returnedDate }));
     }
   }
   const remindButton = event.target.closest("[data-remind]");
@@ -545,12 +632,18 @@ document.addEventListener("click", event => {
     const member = state.members.find(item => item.id === deleteMember.dataset.deleteMember);
     if (member && confirm(`Delete ${member.name}?`)) {
       const linkedRecords = state.records.filter(record => record.memberId === member.id);
-      state.deleted.push({ ...member, deletedRecords: linkedRecords, deletedAt: new Date().toISOString() });
+      const deletedEntry = { ...member, deletedRecords: linkedRecords, deletedAt: new Date().toISOString() };
+      state.deleted.push(deletedEntry);
       state.members = state.members.filter(item => item.id !== member.id);
       state.records = state.records.filter(record => record.memberId !== member.id);
-      saveData();
-      render();
-      showToast(`${member.name} deleted`);
+      if (await saveData()) {
+        render();
+        showToast(`${member.name} deleted`);
+      } else {
+        state.members.push(member);
+        state.records.push(...linkedRecords);
+        state.deleted = state.deleted.filter(item => item !== deletedEntry);
+      }
     }
   }
   if (event.target.closest("#openRecycleBin")) openRecycleBin();
@@ -564,10 +657,15 @@ document.addEventListener("click", event => {
       state.members.push(member);
       if (deletedRecords?.length) state.records.push(...deletedRecords);
       state.deleted = state.deleted.filter(item => item.id !== deleted.id);
-      saveData();
-      openRecycleBin();
-      render();
-      showToast(`${member.name} restored`);
+      if (await saveData()) {
+        openRecycleBin();
+        render();
+        showToast(`${member.name} restored`);
+      } else {
+        state.members = state.members.filter(item => item.id !== member.id);
+        state.records = state.records.filter(record => !deletedRecords?.some(item => item.id === record.id));
+        state.deleted.push(deleted);
+      }
     }
   }
   const previewWhatsapp = event.target.closest("[data-preview-whatsapp]");
@@ -592,9 +690,10 @@ document.addEventListener("click", event => {
       const name = department.trim();
       if (!state.departments.some(item => item.toLowerCase() === name.toLowerCase())) {
         state.departments.push(name);
-        saveData();
-        render();
-        showToast(`${name} department added`);
+        if (await saveData()) {
+          render();
+          showToast(`${name} department added`);
+        } else state.departments = state.departments.filter(item => item !== name);
       } else showToast("Department already exists");
     }
   }
@@ -626,14 +725,17 @@ document.addEventListener("change", event => {
 });
 
 document.getElementById("issueForm")?.addEventListener("submit", event => {});
-document.addEventListener("submit", event => {
+document.addEventListener("submit", async event => {
   if (event.target.id !== "issueForm") return;
   event.preventDefault();
   const data = new FormData(event.target);
   const record = { id:`r${Date.now()}`, memberId:data.get("memberId"), book:data.get("book").trim(), issueDate:data.get("issueDate"), dueDate:data.get("dueDate"), returned:false };
   if (record.dueDate < record.issueDate) { showToast("Return date must be after the issue date"); return; }
   state.records.push(record);
-  saveData();
+  if (!await saveData()) {
+    state.records = state.records.filter(item => item.id !== record.id);
+    return;
+  }
   const member = state.members.find(item => item.id === record.memberId);
   state.pendingIssue = record.id;
   event.target.reset();
@@ -658,7 +760,16 @@ document.getElementById("themeToggle")?.addEventListener("click", () => {
   document.body.classList.toggle("dark");
   localStorage.setItem("campusLibraryTheme", document.body.classList.contains("dark") ? "dark" : "light");
 });
-document.getElementById("mobileMenu").addEventListener("click", () => document.querySelector(".top-nav").classList.toggle("open"));
+document.getElementById("mobileMenu").addEventListener("click", () => {
+  const isOpen = document.querySelector(".sidebar").classList.toggle("open");
+  document.getElementById("navBackdrop").classList.toggle("open", isOpen);
+  document.getElementById("mobileMenu").setAttribute("aria-expanded", String(isOpen));
+  document.getElementById("mobileMenu").setAttribute("aria-label", isOpen ? "Close navigation" : "Open navigation");
+});
+document.getElementById("navBackdrop").addEventListener("click", closeMobileNavigation);
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape") closeMobileNavigation();
+});
 document.getElementById("reminderButton").addEventListener("click", () => { state.page = "records"; render(); });
 personModal.addEventListener("click", event => { if (event.target === personModal) closePersonModal(); });
 document.getElementById("recycleModal").addEventListener("click", event => { if (event.target.id === "recycleModal") closeRecycleBin(); });
@@ -678,38 +789,42 @@ passwordToggle.addEventListener("click", () => {
   passwordToggle.setAttribute("aria-label", showing ? "Show password" : "Hide password");
 });
 
-document.getElementById("credentialHint").addEventListener("click", () => {
-  loginForm.elements.username.value = "aucas.in";
-  loginForm.elements.password.value = "library@123";
-  loginError.classList.remove("show");
-  loginForm.elements.password.focus();
-  showToast("Default credentials filled");
-});
-
 function unlockApp() {
   loginScreen.classList.add("hidden");
   appLocked.classList.add("unlocked");
-  sessionStorage.setItem("campusLibraryAuthenticated", "true");
 }
 
-loginForm.addEventListener("submit", event => {
+loginForm.addEventListener("submit", async event => {
   event.preventDefault();
   const data = new FormData(loginForm);
-  if (data.get("username") === "aucas.in" && data.get("password") === "library@123") {
-    loginError.classList.remove("show");
+  const submitButton = loginForm.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
+  loginError.classList.remove("show");
+  try {
+    const result = await apiRequest("/api/login", {
+      method: "POST",
+      body: JSON.stringify({ username: data.get("username"), password: data.get("password") })
+    });
+    sessionStorage.setItem("campusLibraryToken", result.token);
+    await loadCloudData();
     if (document.getElementById("rememberLogin").checked) {
-      localStorage.setItem("aucasLibraryLogin", JSON.stringify({ username: data.get("username"), password: data.get("password") }));
+      localStorage.setItem("aucasLibraryUsername", String(data.get("username")));
     } else {
-      localStorage.removeItem("aucasLibraryLogin");
+      localStorage.removeItem("aucasLibraryUsername");
     }
+    render();
     unlockApp();
-  } else {
+  } catch (error) {
+    sessionStorage.removeItem("campusLibraryToken");
+    loginError.textContent = error.message || "Sign in failed. Check your connection and configuration.";
     loginError.classList.add("show");
+  } finally {
+    submitButton.disabled = false;
   }
 });
 
 document.getElementById("logoutButton").addEventListener("click", () => {
-  sessionStorage.removeItem("campusLibraryAuthenticated");
+  sessionStorage.removeItem("campusLibraryToken");
   loginScreen.classList.remove("hidden");
   appLocked.classList.remove("unlocked");
   loginForm.reset();
@@ -717,12 +832,19 @@ document.getElementById("logoutButton").addEventListener("click", () => {
 });
 
 if (localStorage.getItem("campusLibraryTheme") === "dark") document.body.classList.add("dark");
-if (sessionStorage.getItem("campusLibraryAuthenticated") === "true") unlockApp();
-const rememberedLogin = JSON.parse(localStorage.getItem("aucasLibraryLogin") || "null");
-if (rememberedLogin) {
-  loginForm.elements.username.value = rememberedLogin.username || "";
-  loginForm.elements.password.value = rememberedLogin.password || "";
+const rememberedUsername = localStorage.getItem("aucasLibraryUsername");
+if (rememberedUsername) {
+  loginForm.elements.username.value = rememberedUsername;
   document.getElementById("rememberLogin").checked = true;
 }
-seedData();
 render();
+if (sessionStorage.getItem("campusLibraryToken")) {
+  loadCloudData().then(() => {
+    render();
+    unlockApp();
+  }).catch(error => {
+    sessionStorage.removeItem("campusLibraryToken");
+    loginError.textContent = error.message || "Could not load cloud data. Please sign in again.";
+    loginError.classList.add("show");
+  });
+}
