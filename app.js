@@ -260,8 +260,8 @@ function renderPeople(type) {
   );
   const departments = state.departments;
   root.innerHTML = `
-    <div class="page-header"><div><h1>${title}</h1><p>${isStudent && !state.deptFilter ? "Select a department to view members." : `${members.length} ${isStudent ? "students" : "teachers"} in the library system.`}</p></div><div class="header-actions"><button class="button secondary" id="openRecycleBin">Recycle Bin (${state.deleted.length})</button><button class="button secondary" id="addDepartment">+ Department</button><button class="button primary" data-open-person="${type}">${icon("plus")} Add ${isStudent ? "Student" : "Teacher"}</button></div></div>
-    <div class="toolbar"><div class="filters"><select class="filter-select" id="departmentFilter"><option value="" ${!state.deptFilter ? "selected":""}>Select Department</option>${departments.map(dept => `<option ${state.deptFilter === dept ? "selected":""}>${escapeHtml(dept)}</option>`).join("")}</select></div></div>
+    <div class="page-header"><div><h1>${title}</h1><p>${isStudent && !state.deptFilter ? "Select a department to view members." : `${members.length} ${isStudent ? "students" : "teachers"} in the library system.`}</p></div><div class="header-actions"><button class="button secondary" id="openRecycleBin">Recycle Bin (${state.deleted.length})</button><button class="button primary" data-open-person="${type}">${icon("plus")} Add ${isStudent ? "Student" : "Teacher"}</button></div></div>
+    <div class="toolbar"><div class="filters"><select class="filter-select" id="departmentFilter"><option value="" ${!state.deptFilter ? "selected":""}>Select Department</option>${departments.map(dept => `<option ${state.deptFilter === dept ? "selected":""}>${escapeHtml(dept)}</option>`).join("")}</select><button class="button secondary manage-departments" id="manageDepartments">Manage Departments</button></div></div>
     ${members.length ? `<div class="person-grid">${members.map(member => `
       <article class="person-card">${avatar(member)}<h3>${escapeHtml(member.name)}</h3><p>${escapeHtml(member.department)}${member.year ? ` · ${escapeHtml(member.year)}` : ""}</p><div class="person-phone">+${escapeHtml(member.phone)}</div><div class="card-actions"><button class="small-button" data-view-member="${member.id}">View details</button><button class="small-button whatsapp" data-whatsapp="${member.id}">WhatsApp</button><button class="small-button danger-text" data-delete-member="${member.id}">Delete</button></div></article>
     `).join("")}</div>` : `<div class="panel empty-state"><strong>${isStudent && !state.deptFilter ? "Select a department" : "No members found"}</strong>${isStudent && !state.deptFilter ? "Choose BCA, BBA or another department to view students." : `Add a ${isStudent ? "student" : "teacher"} or change the department filter.`}</div>`}`;
@@ -457,6 +457,35 @@ function renderAbout() {
   root.innerHTML = `<div class="page-header"><div><h1>About Us</h1><p>Campus Library Management System</p></div></div><article class="panel about-card"><h2>Smart, simple library operations</h2><p>Campus Library helps colleges manage student and teacher memberships, issue books, track due dates, and send timely WhatsApp reminders from one easy dashboard.</p><div class="feature-list"><div class="feature"><strong>Member Management</strong><span>Add departments, years, photos, and phone numbers.</span></div><div class="feature"><strong>Book Tracking</strong><span>Issue, return, and monitor every circulation record.</span></div><div class="feature"><strong>Smart Reminders</strong><span>Send direct WhatsApp messages for due and overdue books.</span></div></div></article>`;
 }
 
+function renderDepartments() {
+  const departmentCards = state.departments.map((department, index) => {
+    const studentCount = state.members.filter(member => member.type === "student" && member.department === department).length;
+    const teacherCount = state.members.filter(member => member.type === "teacher" && member.department === department).length;
+    return `<article class="department-card">
+      <div class="department-card-top">
+        <div class="department-icon">${escapeHtml(department).slice(0, 2).toUpperCase()}</div>
+        <button class="department-delete" data-delete-department="${escapeHtml(department)}" aria-label="Delete ${escapeHtml(department)}" title="Delete department">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5M14 11v5"/></svg>
+        </button>
+      </div>
+      <h2>${escapeHtml(department)}</h2>
+      <p>Department ${String(index + 1).padStart(2, "0")}</p>
+      <div class="department-counts"><span><strong>${studentCount}</strong> Students</span><span><strong>${teacherCount}</strong> Teachers</span></div>
+    </article>`;
+  }).join("");
+
+  root.innerHTML = `
+    <div class="page-header"><div><h1>Departments</h1><p>Add and manage departments used across the library.</p></div></div>
+    <section class="department-layout">
+      <form class="panel department-form" id="departmentForm">
+        <div class="department-form-heading"><span class="department-form-icon">+</span><div><h2>Add department</h2><p>Create a department for members.</p></div></div>
+        <label class="field"><span>Department name</span><input name="department" required maxlength="40" placeholder="Example: BCA" /></label>
+        <button type="submit" class="button primary">Add Department</button>
+      </form>
+      <div class="department-grid">${departmentCards}</div>
+    </section>`;
+}
+
 function render() {
   document.querySelectorAll("[data-page]").forEach(button => button.classList.toggle("active", button.dataset.page === state.page));
   document.querySelectorAll(".top-nav-item").forEach(button => button.classList.toggle("active", button.dataset.page === state.page));
@@ -464,6 +493,7 @@ function render() {
   if (state.page === "dashboard") renderDashboard();
   if (state.page === "students") renderPeople("student");
   if (state.page === "teachers") renderPeople("teacher");
+  if (state.page === "departments") renderDepartments();
   if (state.page === "books") renderBooks();
   if (state.page === "records") renderRecords();
   if (state.page === "about") renderAbout();
@@ -479,6 +509,7 @@ function openPersonModal(type) {
   document.getElementById("personModalTitle").textContent = type === "student" ? "Add Student" : "Add Teacher";
   const departmentSelect = personForm.elements.department;
   departmentSelect.innerHTML = `<option value="">Select department</option>${state.departments.map(department => `<option>${escapeHtml(department)}</option>`).join("")}`;
+  if (type === "student" && state.deptFilter) departmentSelect.value = state.deptFilter;
   document.querySelector(".student-year").style.display = type === "student" ? "flex" : "none";
   personModal.classList.add("open");
   personModal.setAttribute("aria-hidden", "false");
@@ -594,7 +625,7 @@ personForm.addEventListener("submit", async event => {
   }
   closePersonModal();
   state.page = type === "student" ? "students" : "teachers";
-  state.deptFilter = "";
+  state.deptFilter = type === "student" ? member.department : "";
   render();
   showToast(`${member.name} added successfully`);
 });
@@ -609,6 +640,12 @@ function closeMobileNavigation() {
 document.addEventListener("click", async event => {
   const pageButton = event.target.closest("[data-page]");
   if (pageButton) { state.page = pageButton.dataset.page; state.search = ""; state.deptFilter = ""; document.getElementById("globalSearch").value = ""; closeMobileNavigation(); render(); }
+  if (event.target.closest("#manageDepartments")) {
+    state.page = "departments";
+    state.search = "";
+    state.deptFilter = "";
+    render();
+  }
   const pageLink = event.target.closest("[data-page-link]");
   if (pageLink) { state.page = pageLink.dataset.pageLink; state.search = ""; closeMobileNavigation(); render(); }
   const openPerson = event.target.closest("[data-open-person]");
@@ -728,18 +765,25 @@ document.addEventListener("click", async event => {
       window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, "_blank", "noopener,noreferrer");
     }
   }
-  if (event.target.closest("#addDepartment")) {
-    const department = prompt("Enter new department name:");
-    if (department?.trim()) {
-      const name = department.trim();
-      if (!state.departments.some(item => item.toLowerCase() === name.toLowerCase())) {
-        state.departments.push(name);
-        if (await saveData()) {
-          render();
-          showToast(`${name} department added`);
-        } else state.departments = state.departments.filter(item => item !== name);
-      } else showToast("Department already exists");
+  const deleteDepartment = event.target.closest("[data-delete-department]");
+  if (deleteDepartment) {
+    const name = deleteDepartment.dataset.deleteDepartment;
+    const memberCount = state.members.filter(member => member.department === name).length;
+    if (memberCount) {
+      showToast(`Cannot delete ${name}: ${memberCount} member(s) are assigned to it`);
+      return;
     }
+    if (!confirm(`Delete the ${name} department?`)) return;
+    const previousDepartments = [...state.departments];
+    state.departments = state.departments.filter(item => item !== name);
+    if (state.deptFilter === name) state.deptFilter = "";
+    if (!await saveData()) {
+      state.departments = previousDepartments;
+      showToast("Department could not be deleted");
+      return;
+    }
+    render();
+    showToast(`${name} department deleted`);
   }
 });
 
@@ -770,6 +814,24 @@ document.addEventListener("change", event => {
 
 document.getElementById("issueForm")?.addEventListener("submit", event => {});
 document.addEventListener("submit", async event => {
+  if (event.target.id === "departmentForm") {
+    event.preventDefault();
+    const name = new FormData(event.target).get("department").trim();
+    if (!name) return;
+    if (state.departments.some(item => item.toLowerCase() === name.toLowerCase())) {
+      showToast("Department already exists");
+      return;
+    }
+    state.departments.push(name);
+    if (!await saveData()) {
+      state.departments = state.departments.filter(item => item !== name);
+      return;
+    }
+    event.target.reset();
+    render();
+    showToast(`${name} department added`);
+    return;
+  }
   if (event.target.id !== "issueForm") return;
   event.preventDefault();
   const data = new FormData(event.target);
