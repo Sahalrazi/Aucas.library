@@ -21,7 +21,11 @@ const state = {
   search: "",
   pendingIssue: null,
   reportDate: "",
-  reportDept: ""
+  reportDept: "",
+  reportStatus: "all",
+  reportPeriod: "all",
+  reportStart: "",
+  reportEnd: ""
 };
 
 const root = document.getElementById("pageRoot");
@@ -237,6 +241,20 @@ function renderDashboard() {
   const returned = state.records.filter(record => record.returned).length;
   const overdue = state.records.filter(record => !record.returned && statusFor(record).className === "overdue").length;
   const max = Math.max(...deptCounts.map(item => item.count), 1);
+  const recent = [...state.records].reverse().slice(0, 5);
+  const issuedSeries = Array.from({ length: 7 }, (_, index) => {
+    const date = new Date();
+    date.setDate(date.getDate() - (6 - index));
+    const key = date.toISOString().slice(0, 10);
+    return state.records.filter(record => record.issueDate === key).length;
+  });
+  const lineMax = Math.max(...issuedSeries, 1);
+  const points = issuedSeries.map((value, index) => {
+    const x = 42 + index * 72;
+    const y = 180 - (value / lineMax) * 140;
+    return `${x},${y}`;
+  }).join(" ");
+  const areaPoints = `42,180 ${points} 474,180`;
   root.innerHTML = `
     <div class="page-header"><div><h1>Analytics Dashboard</h1><p>Library performance and department activity.</p></div><span class="live-chip"><i></i> Live overview</span></div>
     <section class="stats-grid">
@@ -248,6 +266,10 @@ function renderDashboard() {
     <section class="analytics-grid">
       <article class="panel chart-panel"><div class="panel-header"><h2>Students by Department</h2><span class="chart-total">${deptCounts.reduce((sum, item) => sum + item.count, 0)} students</span></div><div class="bar-chart">${deptCounts.map(item => `<div class="bar-row"><span>${escapeHtml(item.department)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(12, item.count / max * 100)}%"></div></div><strong>${item.count}</strong></div>`).join("")}</div></article>
       <article class="panel chart-panel"><div class="panel-header"><h2>Book Status</h2></div><div class="donut-wrap"><div class="donut" style="--active:${active};--returned:${returned};--overdue:${overdue}"><div><strong>${state.records.length}</strong><span>Total</span></div></div><div class="chart-legend"><span><i class="legend-active"></i>Issued <strong>${active}</strong></span><span><i class="legend-returned"></i>Returned <strong>${returned}</strong></span><span><i class="legend-overdue"></i>Overdue <strong>${overdue}</strong></span></div></div></article>
+    </section>
+    <section class="dashboard-grid dashboard-analytics-bottom">
+      <article class="panel line-chart-panel"><div class="panel-header"><h2>Issue Activity</h2><span class="chart-total">Last 7 days</span></div><div class="line-chart"><svg viewBox="0 0 516 210" role="img" aria-label="Issued books over the last seven days"><defs><linearGradient id="lineFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#5b69d9" stop-opacity=".28"/><stop offset="100%" stop-color="#5b69d9" stop-opacity="0"/></linearGradient></defs><g class="line-grid"><path d="M42 40H474M42 86H474M42 132H474M42 180H474"/></g><polygon class="line-area" points="${areaPoints}" fill="url(#lineFill)"/><polyline class="line-path" points="${points}" fill="none" stroke="#5b69d9" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>${issuedSeries.map((value,index) => { const x=42+index*72; const y=180-(value/lineMax)*140; return `<circle class="line-point" cx="${x}" cy="${y}" r="5"><title>${value} books</title></circle>`; }).join("")}</svg><div class="line-labels">${issuedSeries.map((_,index)=>{const date=new Date();date.setDate(date.getDate()-(6-index));return `<span>${date.toLocaleDateString("en-IN",{weekday:"short"})}</span>`;}).join("")}</div></div></article>
+      <article class="panel"><div class="panel-header"><h2>Recent Transactions</h2><button data-page-link="records">View all</button></div><div class="table-wrap">${renderTransactions(recent)}</div></article>
     </section>`;
 }
 
@@ -328,26 +350,84 @@ function refreshIssueMembers() {
   updateMemberPreview();
 }
 
-function renderRecords() {
-  let records = state.records.filter(record =>
-    (!state.search || `${personName(record)} ${record.book}`.toLowerCase().includes(state.search)) &&
-    (!state.reportDept || state.members.find(member => member.id === record.memberId)?.department === state.reportDept)
-  );
-  if (state.reportDate) {
-    records = records.filter(record => record.issueDate === state.reportDate || record.returnedDate === state.reportDate);
+function reportDateRange() {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const format = date => date.toISOString().slice(0, 10);
+  if (state.reportPeriod === "today") return { start: format(today), end: format(today) };
+  if (state.reportPeriod === "week") {
+    const start = new Date(today);
+    start.setDate(today.getDate() - ((today.getDay() + 6) % 7));
+    return { start: format(start), end: format(today) };
   }
-  records = records.slice().reverse();
-  const issuedOnDate = state.reportDate ? records.filter(record => record.issueDate === state.reportDate).length : state.records.filter(record => !state.reportDept || state.members.find(member => member.id === record.memberId)?.department === state.reportDept).length;
-  const returnedOnDate = state.reportDate ? records.filter(record => record.returned && record.returnedDate === state.reportDate).length : state.records.filter(record => record.returned && (!state.reportDept || state.members.find(member => member.id === record.memberId)?.department === state.reportDept)).length;
-  const dueOnDate = state.reportDate ? records.filter(record => !record.returned && record.dueDate === state.reportDate).length : state.records.filter(record => !record.returned && (!state.reportDept || state.members.find(member => member.id === record.memberId)?.department === state.reportDept) && statusFor(record).className === "overdue").length;
+  if (state.reportPeriod === "month") {
+    const start = new Date(today.getFullYear(), today.getMonth(), 1);
+    return { start: format(start), end: format(today) };
+  }
+  if (state.reportPeriod === "custom") {
+    return { start: state.reportStart, end: state.reportEnd };
+  }
+  return { start: "", end: "" };
+}
+
+function recordInReportPeriod(record, status = state.reportStatus) {
+  const range = reportDateRange();
+  if (range.start && (!range.end || range.start > range.end)) return false;
+  if (!range.start) return true;
+  let date = record.issueDate;
+  if (status === "returned") date = record.returnedDate;
+  if (status === "all") {
+    const dates = [record.issueDate, record.returnedDate].filter(Boolean);
+    return dates.some(item => !range.end ? item >= range.start : item >= range.start && item <= range.end);
+  }
+  if (!date) return false;
+  return range.end ? date >= range.start && date <= range.end : date >= range.start;
+}
+
+function filteredReportRecords() {
+  return state.records.filter(record => {
+    const member = state.members.find(item => item.id === record.memberId);
+    if (!member) return false;
+    if (state.reportDept && member.department !== state.reportDept) return false;
+    if (state.reportStatus === "returned" && !record.returned) return false;
+    if (!recordInReportPeriod(record)) return false;
+    return true;
+  }).slice().reverse();
+}
+
+function renderRecords() {
+  let records = filteredReportRecords().filter(record =>
+    !state.search || `${personName(record)} ${record.book}`.toLowerCase().includes(state.search)
+  );
+  if (state.reportStatus === "issued") records = records.filter(record => Boolean(record.issueDate));
+  if (state.reportStatus === "returned") records = records.filter(record => record.returned);
+  const issuedCount = state.records.filter(record =>
+    (!state.reportDept || state.members.find(member => member.id === record.memberId)?.department === state.reportDept) &&
+    recordInReportPeriod(record, "issued")
+  ).length;
+  const returnedCount = state.records.filter(record =>
+    record.returned &&
+    (!state.reportDept || state.members.find(member => member.id === record.memberId)?.department === state.reportDept) &&
+    recordInReportPeriod(record, "returned")
+  ).length;
+  const overdueCount = state.records.filter(record =>
+    !record.returned &&
+    (!state.reportDept || state.members.find(member => member.id === record.memberId)?.department === state.reportDept) &&
+    statusFor(record).className === "overdue"
+  ).length;
   root.innerHTML = `
     <div class="page-header"><div><h1>Library Records</h1><p>Issued, returned and due book report.</p></div><button class="button primary" id="downloadReportPdf">${icon("book")} Download PDF</button></div>
     <section class="report-stats">
-      <article><span>Books Issued</span><strong>${issuedOnDate}</strong><small>${state.reportDate ? formatDate(state.reportDate) : "All dates"}</small></article>
-      <article><span>Books Returned</span><strong>${returnedOnDate}</strong><small>${state.reportDate ? formatDate(state.reportDate) : "All dates"}</small></article>
-      <article><span>${state.reportDate ? "Due on Selected Date" : "Overdue Books"}</span><strong>${dueOnDate}</strong><small>${state.reportDate ? "Selected date" : "Needs follow-up"}</small></article>
+      <article><span>Books Issued</span><strong>${issuedCount}</strong><small>Selected period</small></article>
+      <article><span>Books Returned</span><strong>${returnedCount}</strong><small>Selected period</small></article>
+      <article><span>Overdue Books</span><strong>${overdueCount}</strong><small>Needs follow-up</small></article>
     </section>
-    <div class="toolbar report-toolbar"><div class="filters"><input class="filter-select" id="recordDateFilter" type="date" value="${escapeHtml(state.reportDate)}" title="Filter by issue or return date" /><select class="filter-select" id="recordStatusFilter"><option value="">All Records</option><option value="issued">Currently Issued</option><option value="due-today">Due Today</option><option value="overdue">Overdue</option><option value="returned">Returned</option></select><select class="filter-select" id="recordDepartmentFilter"><option value="">All Departments</option>${state.departments.map(dept => `<option ${state.reportDept === dept ? "selected" : ""}>${escapeHtml(dept)}</option>`).join("")}</select></div></div>
+    <div class="toolbar report-toolbar"><div class="filters">
+      <select class="filter-select" id="recordPeriodFilter"><option value="all" ${state.reportPeriod === "all" ? "selected" : ""}>All Time</option><option value="today" ${state.reportPeriod === "today" ? "selected" : ""}>Today</option><option value="week" ${state.reportPeriod === "week" ? "selected" : ""}>This Week</option><option value="month" ${state.reportPeriod === "month" ? "selected" : ""}>This Month</option><option value="custom" ${state.reportPeriod === "custom" ? "selected" : ""}>Custom Range</option></select>
+      ${state.reportPeriod === "custom" ? `<input class="filter-select" id="reportStartDate" type="date" value="${escapeHtml(state.reportStart)}" aria-label="Start date" /><input class="filter-select" id="reportEndDate" type="date" value="${escapeHtml(state.reportEnd)}" aria-label="End date" />` : ""}
+      <select class="filter-select" id="recordStatusFilter"><option value="all" ${state.reportStatus === "all" ? "selected" : ""}>All Records</option><option value="issued" ${state.reportStatus === "issued" ? "selected" : ""}>Issued</option><option value="returned" ${state.reportStatus === "returned" ? "selected" : ""}>Returned</option></select>
+      <select class="filter-select" id="recordDepartmentFilter"><option value="">All Departments</option>${state.departments.map(dept => `<option ${state.reportDept === dept ? "selected" : ""}>${escapeHtml(dept)}</option>`).join("")}</select>
+    </div></div>
     <article class="panel"><div class="table-wrap">${renderRecordTable(records)}</div></article>`;
 }
 
@@ -395,20 +475,24 @@ async function downloadReportPdf() {
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(18);
   pdf.setTextColor(23, 32, 51);
-  pdf.text("AUCAS Library Report", pageWidth - 36, 58, { align: "right" });
+  pdf.text(reportType, pageWidth - 36, 58, { align: "right" });
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(9);
   pdf.setTextColor(110, 119, 137);
-  pdf.text(state.reportDate ? `Date: ${formatDate(state.reportDate)}` : "Date: All records", pageWidth - 36, 76, { align: "right" });
+  pdf.text(`Period: ${periodLabel}`, pageWidth - 36, 76, { align: "right" });
   pdf.text(state.reportDept ? `Department: ${state.reportDept}` : "Department: All Departments", pageWidth - 36, 90, { align: "right" });
 
-  let records = state.records.filter(record =>
-    (!state.reportDept || state.members.find(member => member.id === record.memberId)?.department === state.reportDept) &&
-    (!state.reportDate || record.issueDate === state.reportDate || record.returnedDate === state.reportDate)
-  );
-  const issued = state.reportDate ? records.filter(record => record.issueDate === state.reportDate).length : records.length;
-  const returned = records.filter(record => record.returned && (!state.reportDate || record.returnedDate === state.reportDate)).length;
-  const due = records.filter(record => !record.returned && (!state.reportDate || record.dueDate === state.reportDate)).length;
+  let records = filteredReportRecords();
+  if (state.reportStatus === "issued") records = records.filter(record => Boolean(record.issueDate));
+  if (state.reportStatus === "returned") records = records.filter(record => record.returned);
+  const range = reportDateRange();
+  const periodLabel = state.reportPeriod === "all" ? "All dates" : state.reportPeriod === "custom"
+    ? `${range.start ? formatDate(range.start) : "Start"} - ${range.end ? formatDate(range.end) : "End"}`
+    : state.reportPeriod === "today" ? "Today" : state.reportPeriod === "week" ? "This week" : "This month";
+  const reportType = state.reportStatus === "issued" ? "Issued Books Report" : state.reportStatus === "returned" ? "Returned Books Report" : "Library Records Report";
+  const issued = records.filter(record => Boolean(record.issueDate)).length;
+  const returned = records.filter(record => record.returned).length;
+  const due = records.filter(record => !record.returned).length;
 
   pdf.setDrawColor(231, 235, 242);
   pdf.roundedRect(36, 112, pageWidth - 72, 58, 8, 8, "S");
@@ -698,6 +782,10 @@ function closeMobileNavigation() {
 document.addEventListener("click", async event => {
   const pageButton = event.target.closest("[data-page]");
   if (pageButton) { state.page = pageButton.dataset.page; state.search = ""; state.deptFilter = ""; document.getElementById("globalSearch").value = ""; closeMobileNavigation(); render(); }
+  if (event.target.closest("#settingsButton")) openSettings();
+  if (event.target.closest("[data-close-settings]")) closeSettings();
+  const themeButton = event.target.closest("[data-theme]");
+  if (themeButton) setLibraryTheme(themeButton.dataset.theme);
   if (event.target.closest("[data-open-book-catalog]")) openBookModal();
   if (event.target.closest("#manageDepartments")) openDepartmentModal();
   if (event.target.closest("[data-close-department]")) closeDepartmentModal();
@@ -884,8 +972,11 @@ document.addEventListener("click", async event => {
 });
 
 document.addEventListener("change", event => {
-  if (event.target.id === "recordDateFilter") { state.reportDate = event.target.value; render(); }
+  if (event.target.id === "recordPeriodFilter") { state.reportPeriod = event.target.value; render(); }
+  if (event.target.id === "reportStartDate") { state.reportStart = event.target.value; render(); }
+  if (event.target.id === "reportEndDate") { state.reportEnd = event.target.value; render(); }
   if (event.target.id === "recordDepartmentFilter") { state.reportDept = event.target.value; render(); }
+  if (event.target.id === "recordStatusFilter") { state.reportStatus = event.target.value; render(); }
   if (event.target.id === "departmentFilter") { state.deptFilter = event.target.value; render(); }
   if (event.target.id === "memberSelect") updateMemberPreview();
   if (event.target.id === "memberTypeFilter") {
@@ -893,18 +984,6 @@ document.addEventListener("change", event => {
   }
   if (event.target.id === "issueDepartment") {
     refreshIssueMembers();
-  }
-  if (event.target.id === "recordDepartmentFilter") {
-    const department = event.target.value;
-    let records = [...state.records].reverse();
-    if (department) records = records.filter(record => state.members.find(member => member.id === record.memberId)?.department === department);
-    document.querySelector(".panel .table-wrap").innerHTML = renderRecordTable(records);
-  }
-  if (event.target.id === "recordStatusFilter") {
-    let records = [...state.records].reverse();
-    const status = event.target.value;
-    if (status) records = records.filter(record => status === "issued" ? !record.returned && statusFor(record).className === "issued" : status === "due-today" ? !record.returned && statusFor(record).className === "due-today" : status === "overdue" ? !record.returned && statusFor(record).className === "overdue" : record.returned);
-    document.querySelector(".panel .table-wrap").innerHTML = renderRecordTable(records);
   }
 });
 
@@ -970,22 +1049,40 @@ document.addEventListener("submit", async event => {
   showToast(`"${record.book}" issued and saved successfully`);
 });
 
+function setLibraryTheme(theme) {
+  document.body.classList.toggle("dark", theme === "dark");
+  document.body.classList.toggle("sage", theme === "sage");
+  localStorage.setItem("campusLibraryTheme", theme);
+  document.querySelectorAll("[data-theme]").forEach(button => button.classList.toggle("active", button.dataset.theme === theme));
+}
+
+function openSettings() {
+  const modal = document.getElementById("settingsModal");
+  modal.classList.add("open");
+  modal.setAttribute("aria-hidden", "false");
+  const theme = localStorage.getItem("campusLibraryTheme") || "light";
+  document.querySelectorAll("[data-theme]").forEach(button => button.classList.toggle("active", button.dataset.theme === theme));
+}
+
+function closeSettings() {
+  const modal = document.getElementById("settingsModal");
+  modal.classList.remove("open");
+  modal.setAttribute("aria-hidden", "true");
+}
+
 document.getElementById("globalSearch").addEventListener("input", event => {
   state.search = event.target.value.trim().toLower();
   if (["students","teachers","books","records"].includes(state.page)) render();
 });
 
 document.getElementById("themeToggle").addEventListener("click", () => {
-  document.body.classList.toggle("dark");
-  localStorage.setItem("campusLibraryTheme", document.body.classList.contains("dark") ? "dark" : "light");
+  setLibraryTheme(document.body.classList.contains("dark") ? "light" : "dark");
 });
 document.getElementById("topThemeToggle").addEventListener("click", () => {
-  document.body.classList.toggle("dark");
-  localStorage.setItem("campusLibraryTheme", document.body.classList.contains("dark") ? "dark" : "light");
+  setLibraryTheme(document.body.classList.contains("dark") ? "light" : "dark");
 });
 document.getElementById("themeToggle")?.addEventListener("click", () => {
-  document.body.classList.toggle("dark");
-  localStorage.setItem("campusLibraryTheme", document.body.classList.contains("dark") ? "dark" : "light");
+  setLibraryTheme(document.body.classList.contains("dark") ? "light" : "dark");
 });
 document.getElementById("mobileMenu").addEventListener("click", () => {
   const isOpen = document.querySelector(".sidebar").classList.toggle("open");
@@ -1002,6 +1099,7 @@ personModal.addEventListener("click", event => { if (event.target === personModa
 document.getElementById("recycleModal").addEventListener("click", event => { if (event.target.id === "recycleModal") closeRecycleBin(); });
 document.getElementById("departmentModal").addEventListener("click", event => { if (event.target.id === "departmentModal") closeDepartmentModal(); });
 document.getElementById("bookModal").addEventListener("click", event => { if (event.target.id === "bookModal") closeBookModal(); });
+document.getElementById("settingsModal").addEventListener("click", event => { if (event.target.id === "settingsModal") closeSettings(); });
 document.getElementById("detailModal").addEventListener("click", event => { if (event.target.id === "detailModal") closeMemberDetails(); });
 
 const loginScreen = document.getElementById("loginScreen");
@@ -1060,7 +1158,8 @@ document.getElementById("logoutButton").addEventListener("click", () => {
   loginError.classList.remove("show");
 });
 
-if (localStorage.getItem("campusLibraryTheme") === "dark") document.body.classList.add("dark");
+const savedTheme = localStorage.getItem("campusLibraryTheme") || "light";
+setLibraryTheme(savedTheme);
 const rememberedUsername = localStorage.getItem("aucasLibraryUsername");
 if (rememberedUsername) {
   loginForm.elements.username.value = rememberedUsername;
