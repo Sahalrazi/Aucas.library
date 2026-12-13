@@ -1,12 +1,14 @@
-const storageKeys = { members: "campusLibraryMembers", records: "campusLibraryRecords", departments: "campusLibraryDepartments", deleted: "campusLibraryDeleted" };
-const defaultLibraryData = () => ({ members: [], records: [], departments: ["BCA", "BBA", "BCOM", "BSC", "BA English", "Other"], deleted: [] });
+const storageKeys = { members: "campusLibraryMembers", records: "campusLibraryRecords", departments: "campusLibraryDepartments", deleted: "campusLibraryDeleted", books: "campusLibraryBooks", deletedDepartments: "campusLibraryDeletedDepartments" };
+const defaultLibraryData = () => ({ members: [], records: [], departments: ["BCA", "BBA", "BCOM", "BSC", "BA English", "Other"], deleted: [], books: [], deletedDepartments: [] });
 function readLocalLibraryData() {
   try {
     return {
       members: JSON.parse(localStorage.getItem(storageKeys.members) || "[]"),
       records: JSON.parse(localStorage.getItem(storageKeys.records) || "[]"),
       departments: JSON.parse(localStorage.getItem(storageKeys.departments) || '["BCA","BBA","BCOM","BSC","BA English","Other"]'),
-      deleted: JSON.parse(localStorage.getItem(storageKeys.deleted) || "[]")
+      deleted: JSON.parse(localStorage.getItem(storageKeys.deleted) || "[]"),
+      books: JSON.parse(localStorage.getItem(storageKeys.books) || "[]"),
+      deletedDepartments: JSON.parse(localStorage.getItem(storageKeys.deletedDepartments) || "[]")
     };
   } catch {
     return defaultLibraryData();
@@ -32,7 +34,7 @@ const privatePhotoUrls = new Map();
 const privatePhotoRequests = new Map();
 
 function currentLibraryData() {
-  return { members: state.members, records: state.records, departments: state.departments, deleted: state.deleted };
+  return { members: state.members, records: state.records, departments: state.departments, deleted: state.deleted, books: state.books, deletedDepartments: state.deletedDepartments };
 }
 
 function cacheLibraryData(data) {
@@ -41,6 +43,8 @@ function cacheLibraryData(data) {
     localStorage.setItem(storageKeys.records, JSON.stringify(data.records));
     localStorage.setItem(storageKeys.departments, JSON.stringify(data.departments));
     localStorage.setItem(storageKeys.deleted, JSON.stringify(data.deleted));
+    localStorage.setItem(storageKeys.books, JSON.stringify(data.books));
+    localStorage.setItem(storageKeys.deletedDepartments, JSON.stringify(data.deletedDepartments));
   } catch {
     showToast("Local cache is full; cloud save will still be attempted.");
   }
@@ -133,6 +137,8 @@ async function loadCloudData() {
     state.records = result.data.records || [];
     state.departments = result.data.departments || defaultLibraryData().departments;
     state.deleted = result.data.deleted || [];
+    state.books = result.data.books || [];
+    state.deletedDepartments = result.data.deletedDepartments || [];
     cacheLibraryData(currentLibraryData());
     return;
   }
@@ -148,6 +154,8 @@ async function loadCloudData() {
   state.records = initialData.records;
   state.departments = initialData.departments;
   state.deleted = initialData.deleted;
+  state.books = initialData.books || [];
+  state.deletedDepartments = initialData.deletedDepartments || [];
   if (!await saveData()) throw new Error("Could not migrate local library data to the cloud.");
 }
 
@@ -199,11 +207,13 @@ function renderHome() {
   const activeCount = state.records.filter(record => !record.returned).length;
   const overdueCount = state.records.filter(record => !record.returned && statusFor(record).className === "overdue").length;
   const recent = [...state.records].reverse().slice(0, 5);
+  const totalBooks = state.books.reduce((sum, book) => sum + Number(book.copies || 0), 0);
+  const availableBooks = Math.max(0, totalBooks - activeCount);
   root.innerHTML = `
     <div class="page-header"><div><h1>Dashboard</h1><p>Here is today's library overview.</p></div><button class="button primary" data-open-person="student">${icon("plus")} Add Student</button></div>
     <section class="stats-grid">
       <article class="stat-card"><div class="stat-card-top"><div class="stat-icon">${icon("users")}</div><span class="trend">Active members</span></div><strong>${state.members.length}</strong><span>Total Members</span></article>
-      <article class="stat-card"><div class="stat-card-top"><div class="stat-icon green">${icon("book")}</div><span class="trend">Available</span></div><strong>${Math.max(0, 248 - activeCount)}</strong><span>Books in Library</span></article>
+      <button class="stat-card stat-card-button" data-open-book-catalog><div class="stat-card-top"><div class="stat-icon green">${icon("book")}</div><span class="trend">Manage catalog</span></div><strong>${availableBooks}</strong><span>${totalBooks} Books in Library</span></button>
       <article class="stat-card"><div class="stat-card-top"><div class="stat-icon orange">${icon("return")}</div><span class="trend">In circulation</span></div><strong>${activeCount}</strong><span>Books Issued</span></article>
       <article class="stat-card"><div class="stat-card-top"><div class="stat-icon red">${icon("warning")}</div><span class="trend">Needs follow-up</span></div><strong>${overdueCount}</strong><span>Overdue Books</span></article>
     </section>
@@ -261,7 +271,7 @@ function renderPeople(type) {
   const departments = state.departments;
   root.innerHTML = `
     <div class="page-header"><div><h1>${title}</h1><p>${isStudent && !state.deptFilter ? "Select a department to view members." : `${members.length} ${isStudent ? "students" : "teachers"} in the library system.`}</p></div><div class="header-actions"><button class="button secondary" id="openRecycleBin">Recycle Bin (${state.deleted.length})</button><button class="button primary" data-open-person="${type}">${icon("plus")} Add ${isStudent ? "Student" : "Teacher"}</button></div></div>
-    <div class="toolbar"><div class="filters"><select class="filter-select" id="departmentFilter"><option value="" ${!state.deptFilter ? "selected":""}>Select Department</option>${departments.map(dept => `<option ${state.deptFilter === dept ? "selected":""}>${escapeHtml(dept)}</option>`).join("")}</select><button class="button secondary manage-departments" id="manageDepartments">Manage Departments</button></div></div>
+    <div class="toolbar"><div class="filters"><select class="filter-select" id="departmentFilter"><option value="" ${!state.deptFilter ? "selected":""}>Select Department</option>${departments.map(dept => `<option ${state.deptFilter === dept ? "selected":""}>${escapeHtml(dept)}</option>`).join("")}</select><button type="button" class="button secondary manage-departments" id="manageDepartments">+ Add Department</button></div></div>
     ${members.length ? `<div class="person-grid">${members.map(member => `
       <article class="person-card">${avatar(member)}<h3>${escapeHtml(member.name)}</h3><p>${escapeHtml(member.department)}${member.year ? ` · ${escapeHtml(member.year)}` : ""}</p><div class="person-phone">+${escapeHtml(member.phone)}</div><div class="card-actions"><button class="small-button" data-view-member="${member.id}">View details</button><button class="small-button whatsapp" data-whatsapp="${member.id}">WhatsApp</button><button class="small-button danger-text" data-delete-member="${member.id}">Delete</button></div></article>
     `).join("")}</div>` : `<div class="panel empty-state"><strong>${isStudent && !state.deptFilter ? "Select a department" : "No members found"}</strong>${isStudent && !state.deptFilter ? "Choose BCA, BBA or another department to view students." : `Add a ${isStudent ? "student" : "teacher"} or change the department filter.`}</div>`}`;
@@ -278,7 +288,7 @@ function renderBooks() {
           <label class="field full"><span>Member type</span><select id="memberTypeFilter"><option value="">All members</option><option value="student" ${memberType === "student" ? "selected" : ""}>Student</option><option value="teacher" ${memberType === "teacher" ? "selected" : ""}>Teacher</option></select></label>
           <label class="field full"><span>Department</span><select id="issueDepartment"><option value="">Select department</option>${state.departments.map(dept => `<option>${escapeHtml(dept)}</option>`).join("")}</select></label>
           <label class="field full"><span>Select member</span><select name="memberId" id="memberSelect" required><option value="">Choose department first</option></select></label>
-          <label class="field full"><span>Book name</span><input name="book" required placeholder="Enter the book title" /></label>
+          <label class="field full"><span>Book name</span><input name="book" list="catalogBooks" required placeholder="Enter the book title" /><datalist id="catalogBooks">${state.books.map(book => `<option value="${escapeHtml(book.name)}"></option>`).join("")}</datalist></label>
           <label class="field"><span>Issued date</span><input name="issueDate" type="date" required /></label>
           <label class="field"><span>Return date</span><input name="dueDate" type="date" required /></label>
         </div>
@@ -524,9 +534,13 @@ function closePersonModal() {
 function openRecycleBin() {
   const recycleModal = document.getElementById("recycleModal");
   const content = document.getElementById("recycleContent");
-  content.innerHTML = state.deleted.length
-    ? `<div class="recycle-list">${state.deleted.map(member => `<div class="recycle-row">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(member.department)} · ${escapeHtml(member.type)}</small></div><button class="small-button whatsapp" data-restore-member="${member.id}">Restore</button></div>`).join("")}</div>`
-    : `<div class="empty-state"><strong>Recycle bin is empty</strong>Deleted members will appear here.</div>`;
+  const memberRows = state.deleted.map(member =>
+    `<div class="recycle-row">${avatar(member)}<div><strong>${escapeHtml(member.name)}</strong><small>${escapeHtml(member.department)} · ${escapeHtml(member.type)}</small></div><button class="small-button whatsapp" data-restore-member="${member.id}">Restore</button></div>`
+  ).join("");
+  const departmentRows = state.deletedDepartments.map(department =>
+    `<div class="recycle-row department-recycle-row"><div class="department-icon">${escapeHtml(department).slice(0, 2).toUpperCase()}</div><div><strong>${escapeHtml(department)}</strong><small>Department</small></div><button class="small-button whatsapp" data-restore-department="${escapeHtml(department)}">Restore</button></div>`
+  ).join("");
+  content.innerHTML = `<div class="recycle-section"><h3>Members</h3>${memberRows || `<div class="empty-state compact"><strong>No deleted members</strong></div>`}</div><div class="recycle-section"><h3>Departments</h3>${departmentRows || `<div class="empty-state compact"><strong>No deleted departments</strong></div>`}</div>`;
   hydratePrivatePhotos(content);
   recycleModal.classList.add("open");
   recycleModal.setAttribute("aria-hidden", "false");
@@ -536,6 +550,50 @@ function closeRecycleBin() {
   const recycleModal = document.getElementById("recycleModal");
   recycleModal.classList.remove("open");
   recycleModal.setAttribute("aria-hidden", "true");
+}
+
+function openDepartmentModal() {
+  const modal = document.getElementById("departmentModal");
+  const list = document.getElementById("departmentModalList");
+  list.innerHTML = state.departments.length
+    ? state.departments.map(department => {
+        const count = state.members.filter(member => member.department === department).length;
+        return `<div class="department-modal-row"><div><strong>${escapeHtml(department)}</strong><small>${count} member${count === 1 ? "" : "s"}</small></div><button type="button" class="department-delete" data-delete-department="${escapeHtml(department)}" aria-label="Delete ${escapeHtml(department)}"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5M14 11v5"/></svg></button></div>`;
+      }).join("")
+    : `<div class="empty-state compact"><strong>No departments</strong>Add one below.</div>`;
+  modal.classList.add("open");
+  modal.setAttribute("aria-hidden", "false");
+  document.querySelector("#departmentModal input[name='department']").focus();
+}
+
+function closeDepartmentModal() {
+  const modal = document.getElementById("departmentModal");
+  modal.classList.remove("open");
+  modal.setAttribute("aria-hidden", "true");
+}
+
+function openBookModal() {
+  const modal = document.getElementById("bookModal");
+  renderBookModalList();
+  modal.classList.add("open");
+  modal.setAttribute("aria-hidden", "false");
+  document.querySelector("#bookModal input[name='bookName']").focus();
+}
+
+function closeBookModal() {
+  const modal = document.getElementById("bookModal");
+  modal.classList.remove("open");
+  modal.setAttribute("aria-hidden", "true");
+}
+
+function renderBookModalList() {
+  const list = document.getElementById("bookModalList");
+  list.innerHTML = state.books.length
+    ? state.books.map(book => {
+        const issued = state.records.filter(record => !record.returned && record.book.toLowerCase() === book.name.toLowerCase()).length;
+        return `<div class="book-modal-row"><div class="book-modal-icon">${icon("book")}</div><div class="book-modal-name"><strong>${escapeHtml(book.name)}</strong><small>${Math.max(0, Number(book.copies) - issued)} available · ${book.copies} total</small></div><button type="button" class="department-delete" data-delete-book="${escapeHtml(book.id)}" aria-label="Delete ${escapeHtml(book.name)}"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13M10 11v5M14 11v5"/></svg></button></div>`;
+      }).join("")
+    : `<div class="empty-state compact"><strong>No books in the catalog</strong>Add a title above.</div>`;
 }
 
 function openMemberDetails(member) {
@@ -640,6 +698,10 @@ function closeMobileNavigation() {
 document.addEventListener("click", async event => {
   const pageButton = event.target.closest("[data-page]");
   if (pageButton) { state.page = pageButton.dataset.page; state.search = ""; state.deptFilter = ""; document.getElementById("globalSearch").value = ""; closeMobileNavigation(); render(); }
+  if (event.target.closest("[data-open-book-catalog]")) openBookModal();
+  if (event.target.closest("#manageDepartments")) openDepartmentModal();
+  if (event.target.closest("[data-close-department]")) closeDepartmentModal();
+  if (event.target.closest("[data-close-book]")) closeBookModal();
   if (event.target.closest("#manageDepartments")) {
     state.page = "departments";
     state.search = "";
@@ -749,6 +811,35 @@ document.addEventListener("click", async event => {
       }
     }
   }
+  const restoreDepartment = event.target.closest("[data-restore-department]");
+  if (restoreDepartment) {
+    const name = restoreDepartment.dataset.restoreDepartment;
+    if (!state.departments.some(item => item.toLowerCase() === name.toLowerCase())) {
+      state.departments.push(name);
+      state.deletedDepartments = state.deletedDepartments.filter(item => item !== name);
+      if (await saveData()) {
+        openRecycleBin();
+        render();
+        showToast(`${name} department restored`);
+      } else {
+        state.departments = state.departments.filter(item => item !== name);
+        state.deletedDepartments.push(name);
+      }
+    }
+  }
+  const deleteBook = event.target.closest("[data-delete-book]");
+  if (deleteBook) {
+    const book = state.books.find(item => item.id === deleteBook.dataset.deleteBook);
+    if (book && confirm(`Delete "${book.name}" from the catalog? Existing issue records will remain.`)) {
+      const previousBooks = [...state.books];
+      state.books = state.books.filter(item => item.id !== book.id);
+      if (await saveData()) {
+        renderBookModalList();
+        render();
+        showToast(`${book.name} removed from catalog`);
+      } else state.books = previousBooks;
+    }
+  }
   const previewWhatsapp = event.target.closest("[data-preview-whatsapp]");
   if (previewWhatsapp) {
     const member = state.members.find(item => item.id === previewWhatsapp.dataset.previewWhatsapp);
@@ -768,21 +859,26 @@ document.addEventListener("click", async event => {
   const deleteDepartment = event.target.closest("[data-delete-department]");
   if (deleteDepartment) {
     const name = deleteDepartment.dataset.deleteDepartment;
-    const memberCount = state.members.filter(member => member.department === name).length;
-    if (memberCount) {
-      showToast(`Cannot delete ${name}: ${memberCount} member(s) are assigned to it`);
-      return;
-    }
-    if (!confirm(`Delete the ${name} department?`)) return;
+    if (!confirm(`Delete ${name}? Assigned members will move to Other.`)) return;
     const previousDepartments = [...state.departments];
+    const previousDeletedDepartments = [...state.deletedDepartments];
+    const previousMembers = state.members.map(member => ({ ...member }));
     state.departments = state.departments.filter(item => item !== name);
+    if (!state.departments.includes("Other")) state.departments.push("Other");
+    state.members.forEach(member => {
+      if (member.department === name) member.department = "Other";
+    });
+    if (!state.deletedDepartments.includes(name)) state.deletedDepartments.push(name);
     if (state.deptFilter === name) state.deptFilter = "";
     if (!await saveData()) {
       state.departments = previousDepartments;
+      state.deletedDepartments = previousDeletedDepartments;
+      state.members = previousMembers;
       showToast("Department could not be deleted");
       return;
     }
-    render();
+    openDepartmentModal();
+    if (state.page === "students" || state.page === "teachers") render();
     showToast(`${name} department deleted`);
   }
 });
@@ -828,8 +924,33 @@ document.addEventListener("submit", async event => {
       return;
     }
     event.target.reset();
+    openDepartmentModal();
     render();
     showToast(`${name} department added`);
+    return;
+  }
+  if (event.target.id === "bookForm") {
+    event.preventDefault();
+    const data = new FormData(event.target);
+    const name = data.get("bookName").trim();
+    const copies = Number(data.get("copies"));
+    if (!name || copies < 1) return;
+    const existing = state.books.find(book => book.name.toLowerCase() === name.toLowerCase());
+    if (existing) {
+      existing.copies = Number(existing.copies) + copies;
+    } else {
+      state.books.push({ id: `b${Date.now()}`, name, copies });
+    }
+    if (!await saveData()) {
+      if (existing) existing.copies = Number(existing.copies) - copies;
+      else state.books = state.books.filter(book => !book.id.startsWith("b") || book.name !== name);
+      return;
+    }
+    event.target.reset();
+    event.target.elements.copies.value = "1";
+    renderBookModalList();
+    render();
+    showToast(`${name} added to the catalog`);
     return;
   }
   if (event.target.id !== "issueForm") return;
@@ -879,6 +1000,8 @@ document.addEventListener("keydown", event => {
 document.getElementById("reminderButton").addEventListener("click", () => { state.page = "records"; render(); });
 personModal.addEventListener("click", event => { if (event.target === personModal) closePersonModal(); });
 document.getElementById("recycleModal").addEventListener("click", event => { if (event.target.id === "recycleModal") closeRecycleBin(); });
+document.getElementById("departmentModal").addEventListener("click", event => { if (event.target.id === "departmentModal") closeDepartmentModal(); });
+document.getElementById("bookModal").addEventListener("click", event => { if (event.target.id === "bookModal") closeBookModal(); });
 document.getElementById("detailModal").addEventListener("click", event => { if (event.target.id === "detailModal") closeMemberDetails(); });
 
 const loginScreen = document.getElementById("loginScreen");

@@ -62,10 +62,6 @@
             <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-1 2 2 4-4"/></svg>
             <span>Students</span>
           </button>
-          <button class="nav-item" data-page="departments">
-            <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
-            <span>Departments</span>
-          </button>
           <button class="nav-item" data-page="teachers">
             <svg viewBox="0 0 24 24"><path d="M12 14.5 3.5 10 12 5.5 20.5 10 12 14.5ZM6 12v5.5c3.5 2.5 8.5 2.5 12 0V12"/></svg>
             <span>Teachers</span>
@@ -109,7 +105,6 @@
             <button class="top-nav-item active" data-page="home">Home</button>
             <button class="top-nav-item" data-page="dashboard">Dashboard</button>
             <button class="top-nav-item" data-page="students">Students</button>
-            <button class="top-nav-item" data-page="departments">Departments</button>
             <button class="top-nav-item" data-page="teachers">Teachers</button>
             <button class="top-nav-item" data-page="books">Book Issue</button>
             <button class="top-nav-item" data-page="records">Reports</button>
@@ -180,6 +175,31 @@
       <div class="modal recycle-modal" role="dialog" aria-modal="true" aria-labelledby="recycleTitle">
         <div class="modal-header"><div><p class="eyebrow">Recovery</p><h2 id="recycleTitle">Recycle Bin</h2></div><button class="close-button" data-close-recycle aria-label="Close">×</button></div>
         <div id="recycleContent"></div>
+      </div>
+    </div>
+    <div class="modal-backdrop" id="departmentModal" aria-hidden="true">
+      <div class="modal department-modal" role="dialog" aria-modal="true" aria-labelledby="departmentModalTitle">
+        <div class="modal-header"><div><p class="eyebrow">Student departments</p><h2 id="departmentModalTitle">Manage Departments</h2></div><button class="close-button" data-close-department aria-label="Close">×</button></div>
+        <div class="department-modal-content">
+          <form class="department-modal-form" id="departmentForm">
+            <label class="field"><span>Department name</span><input name="department" required maxlength="40" placeholder="Example: BCA" /></label>
+            <button type="submit" class="button primary">Add Department</button>
+          </form>
+          <div id="departmentModalList" class="department-modal-list"></div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-backdrop" id="bookModal" aria-hidden="true">
+      <div class="modal book-modal" role="dialog" aria-modal="true" aria-labelledby="bookModalTitle">
+        <div class="modal-header"><div><p class="eyebrow">Library catalog</p><h2 id="bookModalTitle">Manage Books</h2></div><button class="close-button" data-close-book aria-label="Close">×</button></div>
+        <div class="book-modal-content">
+          <form class="book-modal-form" id="bookForm">
+            <label class="field"><span>Book name</span><input name="bookName" required maxlength="120" placeholder="Enter book title" /></label>
+            <label class="field"><span>Copies</span><input name="copies" type="number" min="1" max="999" value="1" required /></label>
+            <button type="submit" class="button primary">Add to Catalog</button>
+          </form>
+          <div id="bookModalList" class="book-modal-list"></div>
+        </div>
       </div>
     </div>
     <script src="app.js"></script>

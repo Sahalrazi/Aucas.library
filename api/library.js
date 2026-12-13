@@ -3,7 +3,9 @@ const { readBody, verify, sendJson } = require("./_auth");
 
 function validData(data) {
   return data && Array.isArray(data.members) && Array.isArray(data.records) &&
-    Array.isArray(data.departments) && Array.isArray(data.deleted);
+    Array.isArray(data.departments) && Array.isArray(data.deleted) &&
+    (!data.books || Array.isArray(data.books)) &&
+    (!data.deletedDepartments || Array.isArray(data.deletedDepartments));
 }
 
 module.exports = async function handler(req, res) {
