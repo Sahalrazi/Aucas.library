@@ -16,14 +16,13 @@ function readLocalLibraryData() {
 }
 const state = {
   ...readLocalLibraryData(),
-  page: "home",
+  page: "dashboard",
   deptFilter: "",
   search: "",
   pendingIssue: null,
-  reportDate: "",
   reportDept: "",
-  reportStatus: "all",
   reportPeriod: "all",
+  reportStatus: "all",
   reportStart: "",
   reportEnd: ""
 };
@@ -36,6 +35,16 @@ let photoData = "";
 let saveQueue = Promise.resolve();
 const privatePhotoUrls = new Map();
 const privatePhotoRequests = new Map();
+const privatePhotoObserver = "IntersectionObserver" in window
+  ? new IntersectionObserver(entries => {
+      entries.forEach(entry => {
+        if (!entry.isIntersecting) return;
+        const image = entry.target;
+        privatePhotoObserver.unobserve(image);
+        loadPrivatePhoto(image.dataset.privatePhoto).catch(error => showToast(`Photo could not be loaded: ${error.message}`));
+      });
+    }, { rootMargin: "180px" })
+  : null;
 
 function currentLibraryData() {
   return { members: state.members, records: state.records, departments: state.departments, deleted: state.deleted, books: state.books, deletedDepartments: state.deletedDepartments };
@@ -108,6 +117,9 @@ function hydratePrivatePhotos(container = document) {
     const objectUrl = privatePhotoUrls.get(pathname);
     if (objectUrl) {
       image.src = objectUrl;
+    } else if (privatePhotoObserver && image.dataset.photoObserved !== "true") {
+      image.dataset.photoObserved = "true";
+      privatePhotoObserver.observe(image);
     } else {
       loadPrivatePhoto(pathname).catch(error => showToast(`Photo could not be loaded: ${error.message}`));
     }
@@ -208,68 +220,111 @@ function icon(name) {
 }
 
 function renderHome() {
-  const activeCount = state.records.filter(record => !record.returned).length;
-  const overdueCount = state.records.filter(record => !record.returned && statusFor(record).className === "overdue").length;
-  const recent = [...state.records].reverse().slice(0, 5);
-  const totalBooks = state.books.reduce((sum, book) => sum + Number(book.copies || 0), 0);
-  const availableBooks = Math.max(0, totalBooks - activeCount);
-  root.innerHTML = `
-    <div class="page-header"><div><h1>Dashboard</h1><p>Here is today's library overview.</p></div><button class="button primary" data-open-person="student">${icon("plus")} Add Student</button></div>
-    <section class="stats-grid">
-      <article class="stat-card"><div class="stat-card-top"><div class="stat-icon">${icon("users")}</div><span class="trend">Active members</span></div><strong>${state.members.length}</strong><span>Total Members</span></article>
-      <button class="stat-card stat-card-button" data-open-book-catalog><div class="stat-card-top"><div class="stat-icon green">${icon("book")}</div><span class="trend">Manage catalog</span></div><strong>${availableBooks}</strong><span>${totalBooks} Books in Library</span></button>
-      <article class="stat-card"><div class="stat-card-top"><div class="stat-icon orange">${icon("return")}</div><span class="trend">In circulation</span></div><strong>${activeCount}</strong><span>Books Issued</span></article>
-      <article class="stat-card"><div class="stat-card-top"><div class="stat-icon red">${icon("warning")}</div><span class="trend">Needs follow-up</span></div><strong>${overdueCount}</strong><span>Overdue Books</span></article>
-    </section>
-    <section class="dashboard-grid">
-      <article class="panel"><div class="panel-header"><h2>Recent Transactions</h2><button data-page-link="records">View all</button></div><div class="table-wrap">${renderTransactions(recent)}</div></article>
-      <article class="panel"><div class="panel-header"><h2>Quick Actions</h2></div><div class="quick-actions">
-        <button class="quick-action" data-open-person="student">${icon("users")}<strong>Add Student</strong></button>
-        <button class="quick-action" data-open-person="teacher">${icon("users")}<strong>Add Teacher</strong></button>
-        <button class="quick-action" data-page-link="books">${icon("book")}<strong>Issue Book</strong></button>
-        <button class="quick-action" data-page-link="records">${icon("return")}<strong>View Reports</strong></button>
-      </div></article>
-    </section>`;
+  renderDashboard();
 }
 
 function renderDashboard() {
-  const deptCounts = state.departments.map(department => ({
-    department,
-    count: state.members.filter(member => member.type === "student" && member.department === department).length
-  })).filter(item => item.count > 0);
-  const active = state.records.filter(record => !record.returned).length;
-  const returned = state.records.filter(record => record.returned).length;
-  const overdue = state.records.filter(record => !record.returned && statusFor(record).className === "overdue").length;
-  const max = Math.max(...deptCounts.map(item => item.count), 1);
-  const recent = [...state.records].reverse().slice(0, 5);
-  const issuedSeries = Array.from({ length: 7 }, (_, index) => {
-    const date = new Date();
-    date.setDate(date.getDate() - (6 - index));
-    const key = date.toISOString().slice(0, 10);
-    return state.records.filter(record => record.issueDate === key).length;
+  let active = 0;
+  let returned = 0;
+  let overdue = 0;
+  const memberById = new Map(state.members.map(member => [member.id, member]));
+  const monthlyCounts = new Map();
+  const departmentMap = new Map();
+  state.records.forEach(record => {
+    if (record.returned) returned++;
+    else {
+      active++;
+      if (statusFor(record).className === "overdue") overdue++;
+    }
+
+    const issueMonth = record.issueDate?.slice(0, 7);
+    if (issueMonth) {
+      const counts = monthlyCounts.get(issueMonth) || { issued: 0, returned: 0 };
+      counts.issued++;
+      monthlyCounts.set(issueMonth, counts);
+    }
+    const returnMonth = record.returned ? record.returnedDate?.slice(0, 7) : "";
+    if (returnMonth) {
+      const counts = monthlyCounts.get(returnMonth) || { issued: 0, returned: 0 };
+      counts.returned++;
+      monthlyCounts.set(returnMonth, counts);
+    }
+
+    const member = memberById.get(record.memberId);
+    if (member) departmentMap.set(member.department, (departmentMap.get(member.department) || 0) + 1);
   });
-  const lineMax = Math.max(...issuedSeries, 1);
-  const points = issuedSeries.map((value, index) => {
-    const x = 42 + index * 72;
-    const y = 180 - (value / lineMax) * 140;
+  const totalBooks = state.books.reduce((sum, book) => sum + Number(book.copies || 0), 0);
+  const available = Math.max(0, totalBooks - active);
+  const months = Array.from({ length: 12 }, (_, index) => {
+    const date = new Date();
+    date.setDate(1);
+    date.setMonth(date.getMonth() - 11 + index);
+    return date;
+  });
+  const monthKey = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  const monthly = months.map(date => {
+    const key = monthKey(date);
+    const counts = monthlyCounts.get(key) || { issued: 0, returned: 0 };
+    return {
+      label: date.toLocaleDateString("en-IN", { month: "short" }).replace("Sept", "Sep"),
+      issued: counts.issued,
+      returned: counts.returned
+    };
+  });
+  const monthlyMax = Math.max(...monthly.flatMap(item => [item.issued, item.returned]), 1);
+  const departments = [...departmentMap.entries()].sort((a, b) => b[1] - a[1]);
+  const departmentTotal = departments.reduce((sum, item) => sum + item[1], 0);
+  const chartColors = ["#8b1233", "#c23c5b", "#e4788e", "#f0a8b5", "#f6cbd2", "#78576a"];
+  let pieStart = 0;
+  const pieStops = departments.map(([name, count], index) => {
+    const start = pieStart;
+    pieStart += departmentTotal ? count / departmentTotal * 100 : 0;
+    return `${chartColors[index % chartColors.length]} ${start}% ${pieStart}%`;
+  });
+  const lineMonths = months.slice(-6);
+  const trends = lineMonths.map(date => {
+    const key = monthKey(date);
+    return {
+      label: date.toLocaleDateString("en-IN", { month: "short" }).replace("Sept", "Sep"),
+      issued: (monthlyCounts.get(key) || { issued: 0 }).issued
+    };
+  });
+  const trendMax = Math.max(...trends.map(item => item.issued), 1);
+  const points = trends.map((item, index) => {
+    const x = 30 + index * 88;
+    const y = 132 - item.issued / trendMax * 100;
     return `${x},${y}`;
   }).join(" ");
-  const areaPoints = `42,180 ${points} 474,180`;
+  const areaPoints = `30,132 ${points} 470,132`;
+  const recent = [...state.records].reverse().slice(0, 5);
+  const studentCount = state.members.reduce((count, member) => count + (member.type === "student" ? 1 : 0), 0);
   root.innerHTML = `
-    <div class="page-header"><div><h1>Analytics Dashboard</h1><p>Library performance and department activity.</p></div><span class="live-chip"><i></i> Live overview</span></div>
-    <section class="stats-grid">
-      <article class="stat-card"><div class="stat-card-top"><div class="stat-icon">${icon("users")}</div><span class="trend">Registered</span></div><strong>${state.members.length}</strong><span>Total Members</span></article>
-      <article class="stat-card"><div class="stat-card-top"><div class="stat-icon orange">${icon("book")}</div><span class="trend">In circulation</span></div><strong>${active}</strong><span>Active Issues</span></article>
-      <article class="stat-card"><div class="stat-card-top"><div class="stat-icon green">${icon("return")}</div><span class="trend">Completed</span></div><strong>${returned}</strong><span>Returned Books</span></article>
-      <article class="stat-card"><div class="stat-card-top"><div class="stat-icon red">${icon("warning")}</div><span class="trend">Attention</span></div><strong>${overdue}</strong><span>Overdue Books</span></article>
+    <div class="dashboard-welcome"><div><p class="eyebrow">AUCAS LIBRARY · OVERVIEW</p><h1>Dashboard</h1><p>Library activity and circulation at a glance.</p></div><div class="dashboard-date">${new Intl.DateTimeFormat("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"}).format(new Date())}</div></div>
+    <section class="stats-grid dashboard-stats">
+      <article class="stat-card"><div class="stat-card-top"><div class="stat-icon">${icon("users")}</div><span class="trend">Registered</span></div><strong>${state.members.length}</strong><span>Total Members <small>${studentCount} students</small></span></article>
+      <button class="stat-card stat-card-button" data-open-book-catalog><div class="stat-card-top"><div class="stat-icon green">${icon("book")}</div><span class="trend">Manage catalog</span></div><strong>${totalBooks.toLocaleString("en-IN")}</strong><span>Books in Library <small>${available.toLocaleString("en-IN")} available</small></span></button>
+      <article class="stat-card"><div class="stat-card-top"><div class="stat-icon orange">${icon("return")}</div><span class="trend">In circulation</span></div><strong>${active}</strong><span>Books Issued <small>${returned} returned</small></span></article>
+      <article class="stat-card"><div class="stat-card-top"><div class="stat-icon red">${icon("warning")}</div><span class="trend">Needs follow-up</span></div><strong>${overdue}</strong><span>Overdue Books <small>Require attention</small></span></article>
     </section>
-    <section class="analytics-grid">
-      <article class="panel chart-panel"><div class="panel-header"><h2>Students by Department</h2><span class="chart-total">${deptCounts.reduce((sum, item) => sum + item.count, 0)} students</span></div><div class="bar-chart">${deptCounts.map(item => `<div class="bar-row"><span>${escapeHtml(item.department)}</span><div class="bar-track"><div class="bar-fill" style="width:${Math.max(12, item.count / max * 100)}%"></div></div><strong>${item.count}</strong></div>`).join("")}</div></article>
-      <article class="panel chart-panel"><div class="panel-header"><h2>Book Status</h2></div><div class="donut-wrap"><div class="donut" style="--active:${active};--returned:${returned};--overdue:${overdue}"><div><strong>${state.records.length}</strong><span>Total</span></div></div><div class="chart-legend"><span><i class="legend-active"></i>Issued <strong>${active}</strong></span><span><i class="legend-returned"></i>Returned <strong>${returned}</strong></span><span><i class="legend-overdue"></i>Overdue <strong>${overdue}</strong></span></div></div></article>
+    <section class="dashboard-charts">
+      <article class="panel dashboard-chart monthly-chart"><div class="panel-header"><h2>${icon("book")} Monthly Issue &amp; Return</h2><span class="chart-legend-inline"><i></i> Issued <i></i> Returned</span></div>
+        <div class="monthly-bars">${monthly.map(item => `<div class="month-column" title="${item.issued} issued, ${item.returned} returned"><div class="month-bars"><span class="month-bar issued-bar" style="--bar:${Math.max(3,item.issued/monthlyMax*100)}%"></span><span class="month-bar returned-bar" style="--bar:${Math.max(3,item.returned/monthlyMax*100)}%"></span></div><small>${item.label}</small></div>`).join("")}</div>
+      </article>
+      <article class="panel dashboard-chart department-chart"><div class="panel-header"><h2>${icon("users")} Department Borrowing</h2></div>
+        <div class="department-chart-content"><div class="department-donut" style="--pie:${pieStops.length ? `conic-gradient(${pieStops.join(",")})` : "conic-gradient(var(--line) 0 100%)"}"><div><strong>${departmentTotal}</strong><small>Issues</small></div></div><div class="department-legend">${departments.length ? departments.slice(0,5).map(([name,count],index)=>`<span><i style="--legend:${chartColors[index%chartColors.length]}"></i>${escapeHtml(name)}<strong>${departmentTotal ? Math.round(count/departmentTotal*100) : 0}%</strong></span>`).join("") : `<span class="chart-empty">Issue a book to see department activity.</span>`}</div></div>
+      </article>
+      <article class="panel dashboard-chart trend-chart"><div class="panel-header"><h2>${icon("return")} Borrowing Trends</h2><span class="chart-total">Last 6 months</span></div>
+        <div class="trend-plot"><svg viewBox="0 0 500 165" role="img" aria-label="Monthly book issues over the last six months"><defs><linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#b3244a" stop-opacity=".25"/><stop offset="100%" stop-color="#b3244a" stop-opacity="0"/></linearGradient></defs><path class="trend-gridline" d="M30 32H470M30 82H470M30 132H470"/><polygon class="trend-area" points="${areaPoints}"/><polyline class="trend-line" points="${points}"/>${trends.map((item,index)=>`<circle class="trend-point" cx="${30+index*88}" cy="${132-item.issued/trendMax*100}" r="4"><title>${item.issued} issues</title></circle>`).join("")}</svg><div class="trend-labels">${trends.map(item=>`<span>${item.label}</span>`).join("")}</div></div>
+      </article>
     </section>
-    <section class="dashboard-grid dashboard-analytics-bottom">
-      <article class="panel line-chart-panel"><div class="panel-header"><h2>Issue Activity</h2><span class="chart-total">Last 7 days</span></div><div class="line-chart"><svg viewBox="0 0 516 210" role="img" aria-label="Issued books over the last seven days"><defs><linearGradient id="lineFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#5b69d9" stop-opacity=".28"/><stop offset="100%" stop-color="#5b69d9" stop-opacity="0"/></linearGradient></defs><g class="line-grid"><path d="M42 40H474M42 86H474M42 132H474M42 180H474"/></g><polygon class="line-area" points="${areaPoints}" fill="url(#lineFill)"/><polyline class="line-path" points="${points}" fill="none" stroke="#5b69d9" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>${issuedSeries.map((value,index) => { const x=42+index*72; const y=180-(value/lineMax)*140; return `<circle class="line-point" cx="${x}" cy="${y}" r="5"><title>${value} books</title></circle>`; }).join("")}</svg><div class="line-labels">${issuedSeries.map((_,index)=>{const date=new Date();date.setDate(date.getDate()-(6-index));return `<span>${date.toLocaleDateString("en-IN",{weekday:"short"})}</span>`;}).join("")}</div></div></article>
-      <article class="panel"><div class="panel-header"><h2>Recent Transactions</h2><button data-page-link="records">View all</button></div><div class="table-wrap">${renderTransactions(recent)}</div></article>
+    <section class="dashboard-lower">
+      <article class="panel"><div class="panel-header"><h2>${icon("return")} Recent Transactions</h2><button data-page-link="records">View all →</button></div><div class="table-wrap">${renderTransactions(recent)}</div></article>
+      <article class="panel"><div class="panel-header"><h2>${icon("plus")} Quick Actions</h2></div><div class="quick-actions dashboard-quick-actions">
+        <button class="quick-action" data-open-person="student">${icon("users")}<strong>Add Student</strong></button>
+        <button class="quick-action" data-open-person="teacher">${icon("users")}<strong>Add Teacher</strong></button>
+        <button class="quick-action" data-open-book-catalog>${icon("book")}<strong>Add Book</strong></button>
+        <button class="quick-action" data-page-link="books">${icon("return")}<strong>Issue Book</strong></button>
+      </div></article>
     </section>`;
 }
 
@@ -283,6 +338,35 @@ function renderTransactions(records) {
   }).join("")}</tbody></table>`;
 }
 
+function downloadDepartmentStudents() {
+  const department = state.deptFilter;
+  if (!department) {
+    showToast("Select a department to export its students");
+    return;
+  }
+  const students = state.members.filter(member => member.type === "student" && member.department === department);
+  if (!students.length) {
+    showToast(`No students found in ${department}`);
+    return;
+  }
+  const quote = value => `"${String(value ?? "").replaceAll('"', '""')}"`;
+  const rows = [
+    ["Department", department],
+    ["Student count", students.length],
+    [],
+    ["Name", "Year", "Phone"],
+    ...students.map(member => [member.name, member.year || "", member.phone])
+  ];
+  const csv = `\uFEFF${rows.map(row => row.map(quote).join(",")).join("\r\n")}`;
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `AUCAS_${department.replace(/[^a-z0-9]+/gi, "-")}_Students.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+  showToast(`${students.length} ${department} students exported`);
+}
+
 function renderPeople(type) {
   const isStudent = type === "student";
   const title = isStudent ? "Students" : "Teachers";
@@ -292,7 +376,7 @@ function renderPeople(type) {
   );
   const departments = state.departments;
   root.innerHTML = `
-    <div class="page-header"><div><h1>${title}</h1><p>${isStudent && !state.deptFilter ? "Select a department to view members." : `${members.length} ${isStudent ? "students" : "teachers"} in the library system.`}</p></div><div class="header-actions"><button class="button secondary" id="openRecycleBin">Recycle Bin (${state.deleted.length})</button><button class="button primary" data-open-person="${type}">${icon("plus")} Add ${isStudent ? "Student" : "Teacher"}</button></div></div>
+    <div class="page-header"><div><h1>${title}</h1><p>${isStudent && !state.deptFilter ? "Select a department to view members." : `${members.length} ${isStudent ? "students" : "teachers"} in the library system.`}</p></div><div class="header-actions">${isStudent && state.deptFilter ? `<button class="button secondary" id="exportDepartmentStudents">Export student list</button>` : ""}<button class="button secondary" id="openRecycleBin">Recycle Bin (${state.deleted.length})</button><button class="button primary" data-open-person="${type}">${icon("plus")} Add ${isStudent ? "Student" : "Teacher"}</button></div></div>
     <div class="toolbar"><div class="filters"><select class="filter-select" id="departmentFilter"><option value="" ${!state.deptFilter ? "selected":""}>Select Department</option>${departments.map(dept => `<option ${state.deptFilter === dept ? "selected":""}>${escapeHtml(dept)}</option>`).join("")}</select><button type="button" class="button secondary manage-departments" id="manageDepartments">+ Add Department</button></div></div>
     ${members.length ? `<div class="person-grid">${members.map(member => `
       <article class="person-card">${avatar(member)}<h3>${escapeHtml(member.name)}</h3><p>${escapeHtml(member.department)}${member.year ? ` · ${escapeHtml(member.year)}` : ""}</p><div class="person-phone">+${escapeHtml(member.phone)}</div><div class="card-actions"><button class="small-button" data-view-member="${member.id}">View details</button><button class="small-button whatsapp" data-whatsapp="${member.id}">WhatsApp</button><button class="small-button danger-text" data-delete-member="${member.id}">Delete</button></div></article>
@@ -350,82 +434,71 @@ function refreshIssueMembers() {
   updateMemberPreview();
 }
 
+function localDateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
 function reportDateRange() {
   const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const format = date => date.toISOString().slice(0, 10);
-  if (state.reportPeriod === "today") return { start: format(today), end: format(today) };
+  const end = localDateKey(today);
+  if (state.reportPeriod === "today") return { start: end, end };
   if (state.reportPeriod === "week") {
     const start = new Date(today);
     start.setDate(today.getDate() - ((today.getDay() + 6) % 7));
-    return { start: format(start), end: format(today) };
+    return { start: localDateKey(start), end };
   }
   if (state.reportPeriod === "month") {
-    const start = new Date(today.getFullYear(), today.getMonth(), 1);
-    return { start: format(start), end: format(today) };
+    return { start: localDateKey(new Date(today.getFullYear(), today.getMonth(), 1)), end };
   }
-  if (state.reportPeriod === "custom") {
-    return { start: state.reportStart, end: state.reportEnd };
-  }
+  if (state.reportPeriod === "custom") return { start: state.reportStart, end: state.reportEnd };
   return { start: "", end: "" };
 }
 
-function recordInReportPeriod(record, status = state.reportStatus) {
-  const range = reportDateRange();
-  if (range.start && (!range.end || range.start > range.end)) return false;
-  if (!range.start) return true;
-  let date = record.issueDate;
-  if (status === "returned") date = record.returnedDate;
-  if (status === "all") {
-    const dates = [record.issueDate, record.returnedDate].filter(Boolean);
-    return dates.some(item => !range.end ? item >= range.start : item >= range.start && item <= range.end);
-  }
-  if (!date) return false;
-  return range.end ? date >= range.start && date <= range.end : date >= range.start;
+function reportRecordMatches(record, status = state.reportStatus) {
+  const member = state.members.find(item => item.id === record.memberId);
+  if (!member || (state.reportDept && member.department !== state.reportDept)) return false;
+  if (status === "returned" && !record.returned) return false;
+  if (status === "overdue" && (record.returned || statusFor(record).className !== "overdue")) return false;
+  const { start, end } = reportDateRange();
+  if (!start && !end) return true;
+  if (!start || (end && start > end)) return false;
+  const dates = status === "returned"
+    ? [record.returnedDate]
+    : status === "issued" || status === "overdue"
+      ? [record.issueDate]
+      : [record.issueDate, record.returned ? record.returnedDate : ""];
+  return dates.some(date => date && date >= start && (!end || date <= end));
 }
 
-function filteredReportRecords() {
-  return state.records.filter(record => {
-    const member = state.members.find(item => item.id === record.memberId);
-    if (!member) return false;
-    if (state.reportDept && member.department !== state.reportDept) return false;
-    if (state.reportStatus === "returned" && !record.returned) return false;
-    if (!recordInReportPeriod(record)) return false;
-    return true;
-  }).slice().reverse();
+function filteredReportRecords(status = state.reportStatus) {
+  return state.records.filter(record =>
+    reportRecordMatches(record, status) &&
+    (!state.search || `${personName(record)} ${record.book}`.toLowerCase().includes(state.search))
+  ).slice().reverse();
 }
 
 function renderRecords() {
-  let records = filteredReportRecords().filter(record =>
-    !state.search || `${personName(record)} ${record.book}`.toLowerCase().includes(state.search)
-  );
-  if (state.reportStatus === "issued") records = records.filter(record => Boolean(record.issueDate));
-  if (state.reportStatus === "returned") records = records.filter(record => record.returned);
-  const issuedCount = state.records.filter(record =>
-    (!state.reportDept || state.members.find(member => member.id === record.memberId)?.department === state.reportDept) &&
-    recordInReportPeriod(record, "issued")
-  ).length;
-  const returnedCount = state.records.filter(record =>
-    record.returned &&
-    (!state.reportDept || state.members.find(member => member.id === record.memberId)?.department === state.reportDept) &&
-    recordInReportPeriod(record, "returned")
-  ).length;
-  const overdueCount = state.records.filter(record =>
-    !record.returned &&
-    (!state.reportDept || state.members.find(member => member.id === record.memberId)?.department === state.reportDept) &&
-    statusFor(record).className === "overdue"
-  ).length;
+  const records = filteredReportRecords();
+  const issuedCount = filteredReportRecords("issued").length;
+  const returnedCount = filteredReportRecords("returned").length;
+  const overdueCount = filteredReportRecords("overdue").length;
+  const range = reportDateRange();
+  const periodLabel = state.reportPeriod === "all" ? "All dates"
+    : state.reportPeriod === "today" ? "Today"
+      : state.reportPeriod === "week" ? "This week"
+        : state.reportPeriod === "month" ? "This month"
+          : `${range.start ? formatDate(range.start) : "Start"} – ${range.end ? formatDate(range.end) : "End"}`;
   root.innerHTML = `
-    <div class="page-header"><div><h1>Library Records</h1><p>Issued, returned and due book report.</p></div><button class="button primary" id="downloadReportPdf">${icon("book")} Download PDF</button></div>
+    <div class="page-header"><div><h1>Library Reports</h1><p>Filter circulation by date, status, and department, then export a report.</p></div><button class="button primary" id="downloadReportPdf">${icon("book")} Download PDF</button></div>
     <section class="report-stats">
-      <article><span>Books Issued</span><strong>${issuedCount}</strong><small>Selected period</small></article>
-      <article><span>Books Returned</span><strong>${returnedCount}</strong><small>Selected period</small></article>
+      <article><span>Books Issued</span><strong>${issuedCount}</strong><small>${periodLabel}</small></article>
+      <article><span>Books Returned</span><strong>${returnedCount}</strong><small>${periodLabel}</small></article>
       <article><span>Overdue Books</span><strong>${overdueCount}</strong><small>Needs follow-up</small></article>
     </section>
     <div class="toolbar report-toolbar"><div class="filters">
-      <select class="filter-select" id="recordPeriodFilter"><option value="all" ${state.reportPeriod === "all" ? "selected" : ""}>All Time</option><option value="today" ${state.reportPeriod === "today" ? "selected" : ""}>Today</option><option value="week" ${state.reportPeriod === "week" ? "selected" : ""}>This Week</option><option value="month" ${state.reportPeriod === "month" ? "selected" : ""}>This Month</option><option value="custom" ${state.reportPeriod === "custom" ? "selected" : ""}>Custom Range</option></select>
-      ${state.reportPeriod === "custom" ? `<input class="filter-select" id="reportStartDate" type="date" value="${escapeHtml(state.reportStart)}" aria-label="Start date" /><input class="filter-select" id="reportEndDate" type="date" value="${escapeHtml(state.reportEnd)}" aria-label="End date" />` : ""}
-      <select class="filter-select" id="recordStatusFilter"><option value="all" ${state.reportStatus === "all" ? "selected" : ""}>All Records</option><option value="issued" ${state.reportStatus === "issued" ? "selected" : ""}>Issued</option><option value="returned" ${state.reportStatus === "returned" ? "selected" : ""}>Returned</option></select>
+      <select class="filter-select" id="recordPeriodFilter"><option value="all" ${state.reportPeriod === "all" ? "selected" : ""}>All time</option><option value="today" ${state.reportPeriod === "today" ? "selected" : ""}>Today</option><option value="week" ${state.reportPeriod === "week" ? "selected" : ""}>This week</option><option value="month" ${state.reportPeriod === "month" ? "selected" : ""}>This month</option><option value="custom" ${state.reportPeriod === "custom" ? "selected" : ""}>Custom range</option></select>
+      ${state.reportPeriod === "custom" ? `<label class="date-filter"><span>From</span><input class="filter-select" id="reportStartDate" type="date" value="${escapeHtml(state.reportStart)}" /></label><label class="date-filter"><span>To</span><input class="filter-select" id="reportEndDate" type="date" value="${escapeHtml(state.reportEnd)}" /></label>` : ""}
+      <select class="filter-select" id="recordStatusFilter"><option value="all" ${state.reportStatus === "all" ? "selected" : ""}>All records</option><option value="issued" ${state.reportStatus === "issued" ? "selected" : ""}>Issued</option><option value="returned" ${state.reportStatus === "returned" ? "selected" : ""}>Returned</option><option value="overdue" ${state.reportStatus === "overdue" ? "selected" : ""}>Overdue</option></select>
       <select class="filter-select" id="recordDepartmentFilter"><option value="">All Departments</option>${state.departments.map(dept => `<option ${state.reportDept === dept ? "selected" : ""}>${escapeHtml(dept)}</option>`).join("")}</select>
     </div></div>
     <article class="panel"><div class="table-wrap">${renderRecordTable(records)}</div></article>`;
@@ -475,24 +548,24 @@ async function downloadReportPdf() {
   pdf.setFont("helvetica", "bold");
   pdf.setFontSize(18);
   pdf.setTextColor(23, 32, 51);
-  pdf.text(reportType, pageWidth - 36, 58, { align: "right" });
+  pdf.text("AUCAS Library Report", pageWidth - 36, 58, { align: "right" });
   pdf.setFont("helvetica", "normal");
   pdf.setFontSize(9);
   pdf.setTextColor(110, 119, 137);
-  pdf.text(`Period: ${periodLabel}`, pageWidth - 36, 76, { align: "right" });
+  const { start, end } = reportDateRange();
+  const periodLabel = state.reportPeriod === "all" ? "All dates"
+    : state.reportPeriod === "today" ? "Today"
+      : state.reportPeriod === "week" ? "This week"
+        : state.reportPeriod === "month" ? "This month"
+          : `${start ? formatDate(start) : "Start"} - ${end ? formatDate(end) : "End"}`;
+  const statusLabel = state.reportStatus[0].toUpperCase() + state.reportStatus.slice(1);
+  pdf.text(`Period: ${periodLabel} · ${statusLabel}`, pageWidth - 36, 76, { align: "right" });
   pdf.text(state.reportDept ? `Department: ${state.reportDept}` : "Department: All Departments", pageWidth - 36, 90, { align: "right" });
 
-  let records = filteredReportRecords();
-  if (state.reportStatus === "issued") records = records.filter(record => Boolean(record.issueDate));
-  if (state.reportStatus === "returned") records = records.filter(record => record.returned);
-  const range = reportDateRange();
-  const periodLabel = state.reportPeriod === "all" ? "All dates" : state.reportPeriod === "custom"
-    ? `${range.start ? formatDate(range.start) : "Start"} - ${range.end ? formatDate(range.end) : "End"}`
-    : state.reportPeriod === "today" ? "Today" : state.reportPeriod === "week" ? "This week" : "This month";
-  const reportType = state.reportStatus === "issued" ? "Issued Books Report" : state.reportStatus === "returned" ? "Returned Books Report" : "Library Records Report";
-  const issued = records.filter(record => Boolean(record.issueDate)).length;
-  const returned = records.filter(record => record.returned).length;
-  const due = records.filter(record => !record.returned).length;
+  const records = filteredReportRecords();
+  const issued = filteredReportRecords("issued").length;
+  const returned = filteredReportRecords("returned").length;
+  const due = filteredReportRecords("overdue").length;
 
   pdf.setDrawColor(231, 235, 242);
   pdf.roundedRect(36, 112, pageWidth - 72, 58, 8, 8, "S");
@@ -543,12 +616,51 @@ async function downloadReportPdf() {
     pdf.line(36, y + 10, pageWidth - 36, y + 10);
     y += 28;
   });
-  pdf.save(`AUCAS_Library_Report_${state.reportDate || "All"}${state.reportDept ? `_${state.reportDept}` : ""}.pdf`);
+  pdf.save(`AUCAS_Library_${state.reportStatus}_${state.reportPeriod}${state.reportDept ? `_${state.reportDept.replace(/[^a-z0-9]+/gi, "-")}` : ""}.pdf`);
   showToast("PDF report downloaded");
 }
 
 function renderAbout() {
   root.innerHTML = `<div class="page-header"><div><h1>About Us</h1><p>Campus Library Management System</p></div></div><article class="panel about-card"><h2>Smart, simple library operations</h2><p>Campus Library helps colleges manage student and teacher memberships, issue books, track due dates, and send timely WhatsApp reminders from one easy dashboard.</p><div class="feature-list"><div class="feature"><strong>Member Management</strong><span>Add departments, years, photos, and phone numbers.</span></div><div class="feature"><strong>Book Tracking</strong><span>Issue, return, and monitor every circulation record.</span></div><div class="feature"><strong>Smart Reminders</strong><span>Send direct WhatsApp messages for due and overdue books.</span></div></div></article>`;
+}
+
+function renderSettings() {
+  const selectedTheme = localStorage.getItem("campusLibraryColorTheme") || "burgundy";
+  const isDark = document.body.classList.contains("dark");
+  root.innerHTML = `
+    <div class="page-header"><div><p class="eyebrow">Preferences</p><h1>Settings</h1><p>Personalize your library workspace.</p></div></div>
+    <section class="settings-layout">
+      <article class="panel settings-panel">
+        <div class="settings-heading"><span class="settings-symbol">${icon("book")}</span><div><h2>Appearance</h2><p>Choose the colour style for your dashboard.</p></div></div>
+        <div class="theme-grid">
+          <button type="button" class="theme-card ${selectedTheme === "burgundy" ? "active" : ""}" data-color-theme="burgundy"><span class="theme-preview theme-preview-burgundy"></span><strong>Library Burgundy</strong></button>
+          <button type="button" class="theme-card ${selectedTheme === "blue" ? "active" : ""}" data-color-theme="blue"><span class="theme-preview theme-preview-blue"></span><strong>Classic Blue</strong></button>
+          <button type="button" class="theme-card ${selectedTheme === "sage" ? "active" : ""}" data-color-theme="sage"><span class="theme-preview theme-preview-sage"></span><strong>Library Sage</strong></button>
+        </div>
+      </article>
+      <article class="panel settings-panel">
+        <div class="settings-heading"><span class="settings-symbol">${isDark ? "☾" : "☼"}</span><div><h2>Dark mode</h2><p>The top navigation stays light so the AUCAS logo remains clear.</p></div></div>
+        <button type="button" class="setting-toggle ${isDark ? "enabled" : ""}" data-toggle-dark aria-pressed="${isDark}"><span>${isDark ? "Dark mode is on" : "Dark mode is off"}</span><i></i></button>
+      </article>
+      <article class="panel settings-panel settings-data">
+        <div class="settings-heading"><span class="settings-symbol">${icon("users")}</span><div><h2>Library data</h2><p>Records are synchronized across signed-in devices using the shared cloud database.</p></div></div>
+      </article>
+    </section>`;
+}
+
+function setColorTheme(theme) {
+  const validThemes = ["burgundy", "blue", "sage"];
+  if (!validThemes.includes(theme)) return;
+  document.body.classList.remove("theme-blue", "theme-sage");
+  if (theme !== "burgundy") document.body.classList.add(`theme-${theme}`);
+  localStorage.setItem("campusLibraryColorTheme", theme);
+  if (state.page === "settings") renderSettings();
+}
+
+function toggleDarkMode() {
+  document.body.classList.toggle("dark");
+  localStorage.setItem("campusLibraryTheme", document.body.classList.contains("dark") ? "dark" : "light");
+  if (state.page === "settings") renderSettings();
 }
 
 function renderDepartments() {
@@ -590,6 +702,7 @@ function render() {
   if (state.page === "departments") renderDepartments();
   if (state.page === "books") renderBooks();
   if (state.page === "records") renderRecords();
+  if (state.page === "settings") renderSettings();
   if (state.page === "about") renderAbout();
   document.querySelector(".sidebar")?.classList.remove("open");
   hydratePrivatePhotos();
@@ -782,10 +895,13 @@ function closeMobileNavigation() {
 document.addEventListener("click", async event => {
   const pageButton = event.target.closest("[data-page]");
   if (pageButton) { state.page = pageButton.dataset.page; state.search = ""; state.deptFilter = ""; document.getElementById("globalSearch").value = ""; closeMobileNavigation(); render(); }
-  if (event.target.closest("#settingsButton")) openSettings();
-  if (event.target.closest("[data-close-settings]")) closeSettings();
-  const themeButton = event.target.closest("[data-theme]");
-  if (themeButton) setLibraryTheme(themeButton.dataset.theme);
+  if (event.target.closest("#settingsButton")) {
+    state.page = "settings";
+    render();
+  }
+  const colorThemeButton = event.target.closest("[data-color-theme]");
+  if (colorThemeButton) setColorTheme(colorThemeButton.dataset.colorTheme);
+  if (event.target.closest("[data-toggle-dark]")) toggleDarkMode();
   if (event.target.closest("[data-open-book-catalog]")) openBookModal();
   if (event.target.closest("#manageDepartments")) openDepartmentModal();
   if (event.target.closest("[data-close-department]")) closeDepartmentModal();
@@ -879,6 +995,7 @@ document.addEventListener("click", async event => {
   }
   if (event.target.closest("#openRecycleBin")) openRecycleBin();
   if (event.target.closest("#downloadReportPdf")) downloadReportPdf();
+  if (event.target.closest("#exportDepartmentStudents")) downloadDepartmentStudents();
   if (event.target.closest("[data-close-recycle]")) closeRecycleBin();
   const restoreMember = event.target.closest("[data-restore-member]");
   if (restoreMember) {
@@ -972,11 +1089,14 @@ document.addEventListener("click", async event => {
 });
 
 document.addEventListener("change", event => {
-  if (event.target.id === "recordPeriodFilter") { state.reportPeriod = event.target.value; render(); }
+  if (event.target.id === "recordPeriodFilter") {
+    state.reportPeriod = event.target.value;
+    render();
+  }
   if (event.target.id === "reportStartDate") { state.reportStart = event.target.value; render(); }
   if (event.target.id === "reportEndDate") { state.reportEnd = event.target.value; render(); }
-  if (event.target.id === "recordDepartmentFilter") { state.reportDept = event.target.value; render(); }
   if (event.target.id === "recordStatusFilter") { state.reportStatus = event.target.value; render(); }
+  if (event.target.id === "recordDepartmentFilter") { state.reportDept = event.target.value; render(); }
   if (event.target.id === "departmentFilter") { state.deptFilter = event.target.value; render(); }
   if (event.target.id === "memberSelect") updateMemberPreview();
   if (event.target.id === "memberTypeFilter") {
@@ -1049,41 +1169,13 @@ document.addEventListener("submit", async event => {
   showToast(`"${record.book}" issued and saved successfully`);
 });
 
-function setLibraryTheme(theme) {
-  document.body.classList.toggle("dark", theme === "dark");
-  document.body.classList.toggle("sage", theme === "sage");
-  localStorage.setItem("campusLibraryTheme", theme);
-  document.querySelectorAll("[data-theme]").forEach(button => button.classList.toggle("active", button.dataset.theme === theme));
-}
-
-function openSettings() {
-  const modal = document.getElementById("settingsModal");
-  modal.classList.add("open");
-  modal.setAttribute("aria-hidden", "false");
-  const theme = localStorage.getItem("campusLibraryTheme") || "light";
-  document.querySelectorAll("[data-theme]").forEach(button => button.classList.toggle("active", button.dataset.theme === theme));
-}
-
-function closeSettings() {
-  const modal = document.getElementById("settingsModal");
-  modal.classList.remove("open");
-  modal.setAttribute("aria-hidden", "true");
-}
-
 document.getElementById("globalSearch").addEventListener("input", event => {
   state.search = event.target.value.trim().toLower();
   if (["students","teachers","books","records"].includes(state.page)) render();
 });
 
-document.getElementById("themeToggle").addEventListener("click", () => {
-  setLibraryTheme(document.body.classList.contains("dark") ? "light" : "dark");
-});
-document.getElementById("topThemeToggle").addEventListener("click", () => {
-  setLibraryTheme(document.body.classList.contains("dark") ? "light" : "dark");
-});
-document.getElementById("themeToggle")?.addEventListener("click", () => {
-  setLibraryTheme(document.body.classList.contains("dark") ? "light" : "dark");
-});
+document.getElementById("themeToggle").addEventListener("click", toggleDarkMode);
+document.getElementById("topThemeToggle").addEventListener("click", toggleDarkMode);
 document.getElementById("mobileMenu").addEventListener("click", () => {
   const isOpen = document.querySelector(".sidebar").classList.toggle("open");
   document.getElementById("navBackdrop").classList.toggle("open", isOpen);
@@ -1099,7 +1191,6 @@ personModal.addEventListener("click", event => { if (event.target === personModa
 document.getElementById("recycleModal").addEventListener("click", event => { if (event.target.id === "recycleModal") closeRecycleBin(); });
 document.getElementById("departmentModal").addEventListener("click", event => { if (event.target.id === "departmentModal") closeDepartmentModal(); });
 document.getElementById("bookModal").addEventListener("click", event => { if (event.target.id === "bookModal") closeBookModal(); });
-document.getElementById("settingsModal").addEventListener("click", event => { if (event.target.id === "settingsModal") closeSettings(); });
 document.getElementById("detailModal").addEventListener("click", event => { if (event.target.id === "detailModal") closeMemberDetails(); });
 
 const loginScreen = document.getElementById("loginScreen");
@@ -1158,8 +1249,8 @@ document.getElementById("logoutButton").addEventListener("click", () => {
   loginError.classList.remove("show");
 });
 
-const savedTheme = localStorage.getItem("campusLibraryTheme") || "light";
-setLibraryTheme(savedTheme);
+if (localStorage.getItem("campusLibraryTheme") === "dark") document.body.classList.add("dark");
+setColorTheme(localStorage.getItem("campusLibraryColorTheme") || "burgundy");
 const rememberedUsername = localStorage.getItem("aucasLibraryUsername");
 if (rememberedUsername) {
   loginForm.elements.username.value = rememberedUsername;

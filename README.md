@@ -1,5 +1,9 @@
 # AUCAS Library
 
+## Dashboard and reports
+
+The dashboard combines library totals, monthly issue/return activity, department borrowing, borrowing trends, recent transactions, and quick actions. Library reports can be filtered by week, month, status, department, or a custom date range and downloaded as a PDF. Student lists can be exported by department as CSV. Dashboard colours and dark mode are available under Settings.
+
 ## Shared data on Vercel
 
 The app stores shared members, book records, departments, and recycle-bin entries in Neon Postgres. Photos are stored in Vercel Blob. Browser `localStorage` is a cache and a source for the one-time migration from the old version.
