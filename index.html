@@ -34,9 +34,37 @@
             <label class="field"><span>Username</span><input name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="Enter username" /></label>
             <label class="field password-field"><span>Password</span><div class="password-wrap"><input name="password" id="loginPassword" type="password" autocomplete="current-password" required placeholder="Enter password" /><button type="button" class="password-toggle" id="passwordToggle" aria-label="Show password"><svg class="eye-open" viewBox="0 0 24 24"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg><svg class="eye-closed" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 6.2A10.8 10.8 0 0 1 12 6c6 0 9.5 6 9.5 6a14 14 0 0 1-2.1 2.7M6.2 6.2C3.8 8 2.5 12 2.5 12s3.5 6 9.5 6c1.1 0 2.1-.2 3-.5M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg></button></div></label>
             <label class="remember-row"><input type="checkbox" id="rememberLogin" /><span>Remember username on this device</span></label>
-            <p class="credential-hint">Use the administrator credentials configured in Vercel.</p>
-            <p class="login-error" id="loginError">Invalid username or password.</p>
+            <p class="credential-hint">Sign in with your library administrator account.</p>
+            <div class="auth-links"><button type="button" class="auth-link" id="showRegistration">First-time setup</button><button type="button" class="auth-link" id="showRecovery" hidden>Forgot password?</button></div>
+            <p class="login-error" id="loginError" role="alert"></p>
             <button type="submit" class="button primary login-button">Sign in <span>→</span></button>
+          </form>
+          <form class="login-form auth-flow" id="registrationForm" hidden>
+            <a class="login-brand" href="#" aria-label="AUCAS Library"><img src="assets/aucas-library-logo-transparent.png" alt="AUCAS Library" /></a>
+            <div><p class="eyebrow">One-time owner setup</p><h2>Create your account</h2><p class="login-subtitle">Verify the authorized phone with WhatsApp, then choose your login.</p></div>
+            <label class="field"><span>Authorized phone number</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+91 98765 43210" required /></label>
+            <button type="button" class="button secondary auth-send-code" id="sendRegistrationCode">Send WhatsApp OTP</button>
+            <div class="auth-otp-step" id="registrationOtpStep" hidden>
+              <label class="field"><span>WhatsApp verification code</span><input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,10}" maxlength="10" placeholder="Enter code" /></label>
+              <label class="field"><span>Username</span><input name="username" type="text" autocomplete="username" autocapitalize="none" minlength="3" maxlength="30" placeholder="Choose a username" /></label>
+              <label class="field"><span>Password</span><input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" placeholder="At least 12 characters" /></label>
+              <button type="submit" class="button primary login-button">Verify &amp; create account <span>→</span></button>
+            </div>
+            <p class="login-error" id="registrationError" role="alert"></p>
+            <button type="button" class="auth-link" data-show-login>Back to sign in</button>
+          </form>
+          <form class="login-form auth-flow" id="recoveryForm" hidden>
+            <a class="login-brand" href="#" aria-label="AUCAS Library"><img src="assets/aucas-library-logo-transparent.png" alt="AUCAS Library" /></a>
+            <div><p class="eyebrow">Account recovery</p><h2>Reset password</h2><p class="login-subtitle">We’ll verify the registered phone using WhatsApp.</p></div>
+            <label class="field"><span>Registered phone number</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+91 98765 43210" required /></label>
+            <button type="button" class="button secondary auth-send-code" id="sendRecoveryCode">Send WhatsApp OTP</button>
+            <div class="auth-otp-step" id="recoveryOtpStep" hidden>
+              <label class="field"><span>WhatsApp verification code</span><input name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,10}" maxlength="10" placeholder="Enter code" /></label>
+              <label class="field"><span>New password</span><input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" placeholder="At least 12 characters" /></label>
+              <button type="submit" class="button primary login-button">Reset password <span>→</span></button>
+            </div>
+            <p class="login-error" id="recoveryError" role="alert"></p>
+            <button type="button" class="auth-link" data-show-login>Back to sign in</button>
           </form>
         </div>
       </section>

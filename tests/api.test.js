@@ -28,11 +28,12 @@ function makeToken(exp = Date.now() + 60_000) {
   return `${encoded}.${signature}`;
 }
 
-test("login rejects invalid credentials and returns a signed token for valid credentials", async () => {
+test("legacy login remains available until an administrator account is registered", async () => {
+  const handler = require("../api/login");
+  delete process.env.DATABASE_URL;
   process.env.LIBRARY_USERNAME = "test-admin";
   process.env.LIBRARY_PASSWORD = "test-password";
-  process.env.LIBRARY_SESSION_SECRET = "test-secret-that-is-long-enough";
-  const handler = require("../api/login");
+  process.env.LIBRARY_SESSION_SECRET = "test-secret-that-is-long-enough-123";
 
   const denied = responseStub();
   await handler({ method: "POST", body: { username: "test-admin", password: "wrong" } }, denied);
@@ -44,9 +45,151 @@ test("login rejects invalid credentials and returns a signed token for valid cre
   assert.ok(accepted.body.token);
 });
 
+test("first admin registration, WhatsApp verification, login, and password recovery", async () => {
+  const database = require("../api/_database");
+  const originalGetSql = database.getSql;
+  const originalFetch = global.fetch;
+  const originalEnvironment = Object.fromEntries([
+    "DATABASE_URL",
+    "LIBRARY_SESSION_SECRET",
+    "LIBRARY_OWNER_PHONE",
+    "TWILIO_ACCOUNT_SID",
+    "TWILIO_AUTH_TOKEN",
+    "TWILIO_VERIFY_SERVICE_SID",
+    "LIBRARY_USERNAME",
+    "LIBRARY_PASSWORD"
+  ].map(name => [name, process.env[name]]));
+  process.env.DATABASE_URL = "postgresql://test-connection";
+  process.env.LIBRARY_SESSION_SECRET = "test-secret-that-is-long-enough-123";
+  process.env.LIBRARY_OWNER_PHONE = "+919876543210";
+  process.env.TWILIO_ACCOUNT_SID = "AC-test";
+  process.env.TWILIO_AUTH_TOKEN = "test-token";
+  process.env.TWILIO_VERIFY_SERVICE_SID = "VA-test";
+  delete process.env.LIBRARY_USERNAME;
+  delete process.env.LIBRARY_PASSWORD;
+
+  let admin = null;
+  let canSendOtp = true;
+  const queries = [];
+  database.getSql = () => async (strings, ...values) => {
+    const query = strings.join("?");
+    queries.push({ query, values });
+    if (query.includes("SELECT id, phone, username, password_salt, password_hash")) return admin ? [{ ...admin }] : [];
+    if (query.includes("INSERT INTO public.library_admin")) {
+      if (admin) return [];
+      admin = {
+        id: 1,
+        phone: values[0],
+        username: values[1],
+        password_salt: values[2],
+        password_hash: values[3]
+      };
+      return [{ id: 1, username: admin.username }];
+    }
+    if (query.includes("UPDATE public.library_admin")) {
+      if (!admin || admin.phone !== values[2]) return [];
+      admin.password_salt = values[0];
+      admin.password_hash = values[1];
+      return [{ id: 1 }];
+    }
+    if (query.includes("INSERT INTO public.library_auth_otp_limits")) {
+      return canSendOtp ? [{ phone: values[0] }] : [];
+    }
+    return [];
+  };
+  global.fetch = async (url, options) => {
+    const parameters = new URLSearchParams(options.body);
+    if (String(url).endsWith("/Verifications")) {
+      assert.equal(parameters.get("Channel"), "whatsapp");
+      assert.equal(parameters.get("To"), "+919876543210");
+      return { ok: true, status: 201, json: async () => ({ status: "pending" }) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ status: parameters.get("Code") === "123456" ? "approved" : "pending" })
+    };
+  };
+
+  const authHandler = require("../api/auth");
+  const loginHandler = require("../api/login");
+  try {
+    const status = responseStub();
+    await authHandler({ method: "GET" }, status);
+    assert.equal(status.statusCode, 200);
+    assert.equal(status.body.registered, false);
+
+    const deniedPhone = responseStub();
+    await authHandler({ method: "POST", body: { action: "start-registration", phone: "+14155552671" } }, deniedPhone);
+    assert.equal(deniedPhone.statusCode, 403);
+
+    const sent = responseStub();
+    await authHandler({ method: "POST", body: { action: "start-registration", phone: "+91 98765 43210" } }, sent);
+    assert.equal(sent.statusCode, 200);
+    assert.equal(sent.body.sent, true);
+
+    canSendOtp = false;
+    const rateLimited = responseStub();
+    await authHandler({ method: "POST", body: { action: "start-registration", phone: "+919876543210" } }, rateLimited);
+    assert.equal(rateLimited.statusCode, 429);
+    canSendOtp = true;
+
+    const invalidCode = responseStub();
+    await authHandler({
+      method: "POST",
+      body: { action: "complete-registration", phone: "+919876543210", code: "000000", username: "library.admin", password: "a-strong-password-123" }
+    }, invalidCode);
+    assert.equal(invalidCode.statusCode, 400);
+    assert.equal(admin, null);
+
+    const registered = responseStub();
+    await authHandler({
+      method: "POST",
+      body: { action: "complete-registration", phone: "+919876543210", code: "123456", username: "library.admin", password: "a-strong-password-123" }
+    }, registered);
+    assert.equal(registered.statusCode, 201);
+    assert.equal(registered.body.username, "library.admin");
+    assert.ok(registered.body.token);
+    const { verify } = require("../api/_auth");
+    assert.equal(verify({ headers: { authorization: `Bearer ${registered.body.token}` } }), true);
+
+    const closedRegistration = responseStub();
+    await authHandler({ method: "POST", body: { action: "start-registration", phone: "+919876543210" } }, closedRegistration);
+    assert.equal(closedRegistration.statusCode, 409);
+
+    const login = responseStub();
+    await loginHandler({ method: "POST", body: { username: "library.admin", password: "a-strong-password-123" } }, login);
+    assert.equal(login.statusCode, 200);
+    assert.ok(login.body.token);
+
+    const recoveryCode = responseStub();
+    await authHandler({ method: "POST", body: { action: "start-recovery", phone: "+919876543210" } }, recoveryCode);
+    assert.equal(recoveryCode.statusCode, 200);
+
+    const recovered = responseStub();
+    await authHandler({
+      method: "POST",
+      body: { action: "complete-recovery", phone: "+919876543210", code: "123456", password: "another-strong-password-456" }
+    }, recovered);
+    assert.equal(recovered.statusCode, 200);
+
+    const newLogin = responseStub();
+    await loginHandler({ method: "POST", body: { username: "library.admin", password: "another-strong-password-456" } }, newLogin);
+    assert.equal(newLogin.statusCode, 200);
+    assert.ok(queries.some(item => item.query.includes("CREATE TABLE IF NOT EXISTS public.library_admin")));
+  } finally {
+    database.getSql = originalGetSql;
+    global.fetch = originalFetch;
+    for (const [name, value] of Object.entries(originalEnvironment)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
 test("library API requires a valid session and stores shared state in Neon", async () => {
   process.env.LIBRARY_USERNAME = "test-admin";
-  process.env.LIBRARY_SESSION_SECRET = "test-secret-that-is-long-enough";
+  process.env.LIBRARY_SESSION_SECRET = "test-secret-that-is-long-enough-123";
   process.env.DATABASE_URL = "postgresql://test-connection";
   const database = require("../api/_database");
   const originalGetSql = database.getSql;
@@ -118,7 +261,7 @@ test("library API requires a valid session and stores shared state in Neon", asy
 
 test("photo API stores valid images in Vercel Blob and rejects unauthenticated uploads", async () => {
   process.env.LIBRARY_USERNAME = "test-admin";
-  process.env.LIBRARY_SESSION_SECRET = "test-secret-that-is-long-enough";
+  process.env.LIBRARY_SESSION_SECRET = "test-secret-that-is-long-enough-123";
   process.env.BLOB_READ_WRITE_TOKEN = "test-token";
   const blobSdk = require("@vercel/blob");
   const originalPut = blobSdk.put;

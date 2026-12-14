@@ -1196,9 +1196,43 @@ document.getElementById("detailModal").addEventListener("click", event => { if (
 const loginScreen = document.getElementById("loginScreen");
 const appLocked = document.getElementById("appLocked");
 const loginForm = document.getElementById("loginForm");
+const registrationForm = document.getElementById("registrationForm");
+const recoveryForm = document.getElementById("recoveryForm");
 const loginError = document.getElementById("loginError");
 const passwordInput = document.getElementById("loginPassword");
 const passwordToggle = document.getElementById("passwordToggle");
+
+function showAuthForm(form) {
+  [loginForm, registrationForm, recoveryForm].forEach(item => {
+    item.hidden = item !== form;
+  });
+  [loginError, document.getElementById("registrationError"), document.getElementById("recoveryError")]
+    .forEach(error => error.classList.remove("show", "success"));
+}
+
+function showAuthError(element, error) {
+  element.classList.remove("success");
+  element.textContent = error.message || "The request could not be completed. Please try again.";
+  element.classList.add("show");
+}
+
+function showAuthSuccess(element, message) {
+  element.textContent = message;
+  element.classList.add("show", "success");
+}
+
+async function completeLogin(result, username) {
+  sessionStorage.setItem("campusLibraryToken", result.token);
+  await loadCloudData();
+  if (document.getElementById("rememberLogin").checked) {
+    localStorage.setItem("aucasLibraryUsername", username);
+  } else {
+    localStorage.removeItem("aucasLibraryUsername");
+  }
+  loginForm.elements.username.value = username;
+  render();
+  unlockApp();
+}
 
 passwordToggle.addEventListener("click", () => {
   const showing = passwordInput.type === "text";
@@ -1223,21 +1257,122 @@ loginForm.addEventListener("submit", async event => {
       method: "POST",
       body: JSON.stringify({ username: data.get("username"), password: data.get("password") })
     });
-    sessionStorage.setItem("campusLibraryToken", result.token);
-    await loadCloudData();
-    if (document.getElementById("rememberLogin").checked) {
-      localStorage.setItem("aucasLibraryUsername", String(data.get("username")));
-    } else {
-      localStorage.removeItem("aucasLibraryUsername");
-    }
-    render();
-    unlockApp();
+    await completeLogin(result, result.username || String(data.get("username")));
   } catch (error) {
     sessionStorage.removeItem("campusLibraryToken");
-    loginError.textContent = error.message || "Sign in failed. Check your connection and configuration.";
-    loginError.classList.add("show");
+    showAuthError(loginError, error);
   } finally {
     submitButton.disabled = false;
+  }
+});
+
+document.getElementById("showRegistration").addEventListener("click", () => showAuthForm(registrationForm));
+document.getElementById("showRecovery").addEventListener("click", () => showAuthForm(recoveryForm));
+document.querySelectorAll("[data-show-login]").forEach(button => {
+  button.addEventListener("click", () => showAuthForm(loginForm));
+});
+
+document.getElementById("sendRegistrationCode").addEventListener("click", async event => {
+  const phone = registrationForm.elements.phone;
+  if (!phone.reportValidity()) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  document.getElementById("registrationError").classList.remove("show");
+  try {
+    await apiRequest("/api/auth", {
+      method: "POST",
+      body: JSON.stringify({ action: "start-registration", phone: phone.value })
+    });
+    phone.disabled = true;
+    document.getElementById("registrationOtpStep").hidden = false;
+    registrationForm.elements.code.required = true;
+    registrationForm.elements.username.required = true;
+    registrationForm.elements.password.required = true;
+    button.textContent = "Resend WhatsApp OTP";
+  } catch (error) {
+    showAuthError(document.getElementById("registrationError"), error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+registrationForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const data = new FormData(registrationForm);
+  const button = registrationForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  document.getElementById("registrationError").classList.remove("show");
+  try {
+    const result = await apiRequest("/api/auth", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "complete-registration",
+        phone: registrationForm.elements.phone.value,
+        code: data.get("code"),
+        username: data.get("username"),
+        password: data.get("password")
+      })
+    });
+    await completeLogin(result, result.username);
+  } catch (error) {
+    sessionStorage.removeItem("campusLibraryToken");
+    showAuthError(document.getElementById("registrationError"), error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.getElementById("sendRecoveryCode").addEventListener("click", async event => {
+  const phone = recoveryForm.elements.phone;
+  if (!phone.reportValidity()) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  document.getElementById("recoveryError").classList.remove("show");
+  try {
+    await apiRequest("/api/auth", {
+      method: "POST",
+      body: JSON.stringify({ action: "start-recovery", phone: phone.value })
+    });
+    phone.disabled = true;
+    document.getElementById("recoveryOtpStep").hidden = false;
+    recoveryForm.elements.code.required = true;
+    recoveryForm.elements.password.required = true;
+    button.textContent = "Resend WhatsApp OTP";
+  } catch (error) {
+    showAuthError(document.getElementById("recoveryError"), error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+recoveryForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const data = new FormData(recoveryForm);
+  const button = recoveryForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  document.getElementById("recoveryError").classList.remove("show");
+  try {
+    await apiRequest("/api/auth", {
+      method: "POST",
+      body: JSON.stringify({
+        action: "complete-recovery",
+        phone: recoveryForm.elements.phone.value,
+        code: data.get("code"),
+        password: data.get("password")
+      })
+    });
+    recoveryForm.reset();
+    recoveryForm.elements.phone.disabled = false;
+    document.getElementById("recoveryOtpStep").hidden = true;
+    recoveryForm.elements.code.required = false;
+    recoveryForm.elements.password.required = false;
+    document.getElementById("sendRecoveryCode").textContent = "Send WhatsApp OTP";
+    showAuthForm(loginForm);
+    showAuthSuccess(loginError, "Password updated. Sign in with your new password.");
+  } catch (error) {
+    showAuthError(document.getElementById("recoveryError"), error);
+  } finally {
+    button.disabled = false;
   }
 });
 
@@ -1249,6 +1384,16 @@ document.getElementById("logoutButton").addEventListener("click", () => {
   loginError.classList.remove("show");
 });
 
+async function refreshAuthStatus() {
+  try {
+    const result = await apiRequest("/api/auth");
+    document.getElementById("showRegistration").hidden = result.registered;
+    document.getElementById("showRecovery").hidden = !result.registered;
+  } catch (error) {
+    showAuthError(loginError, error);
+  }
+}
+
 if (localStorage.getItem("campusLibraryTheme") === "dark") document.body.classList.add("dark");
 setColorTheme(localStorage.getItem("campusLibraryColorTheme") || "burgundy");
 const rememberedUsername = localStorage.getItem("aucasLibraryUsername");
@@ -1257,6 +1402,7 @@ if (rememberedUsername) {
   document.getElementById("rememberLogin").checked = true;
 }
 render();
+refreshAuthStatus();
 if (sessionStorage.getItem("campusLibraryToken")) {
   loadCloudData().then(() => {
     render();
