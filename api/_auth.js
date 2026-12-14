@@ -31,9 +31,7 @@ function verify(req) {
   if (!safeEqual(signature, expected)) return false;
   try {
     const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
-    return Number.isFinite(payload.exp) && payload.exp > Date.now() &&
-      (payload.sub === "library-owner" ||
-        (Boolean(process.env.LIBRARY_USERNAME) && payload.sub === process.env.LIBRARY_USERNAME));
+    return Number.isFinite(payload.exp) && payload.exp > Date.now() && payload.sub === "library-owner";
   } catch {
     return false;
   }
