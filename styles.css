@@ -38,6 +38,7 @@ button { cursor: pointer; }
 .app-locked { display: none; }.app-locked.unlocked { display: block; }
 .login-screen { position: fixed; inset: 0; z-index: 200; width: 100vw; min-width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; display:block; background:#f7f8fc; }
 .login-screen.hidden { display: none; }
+.login-screen[hidden] { display: none!important; }
 .login-decoration { position:absolute; inset:0 auto 0 0; width:52%; min-width:0; overflow:hidden; display:flex; align-items:flex-end; padding:clamp(32px,5vw,64px); background:linear-gradient(135deg,#0f1b35 0%,#1e3158 55%,#6674d8 140%); color:white; }
 .login-decoration::after { content:""; position:absolute; inset:auto -10% -35% 15%; width:90%; height:75%; border-radius:50%; background:radial-gradient(circle, rgba(131,149,255,.32), transparent 68%); }
 .login-copy{animation:loginCopyIn .8s ease-out both}@keyframes loginCopyIn{from{opacity:0;transform:translateX(-24px)}to{opacity:1;transform:none}}.login-form{animation:loginFormIn .65s .12s ease-out both}@keyframes loginFormIn{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}

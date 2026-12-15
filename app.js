@@ -1,4 +1,5 @@
 const storageKeys = { members: "campusLibraryMembers", records: "campusLibraryRecords", departments: "campusLibraryDepartments", deleted: "campusLibraryDeleted", books: "campusLibraryBooks", deletedDepartments: "campusLibraryDeletedDepartments" };
+const DEMO_MODE = true;
 const defaultLibraryData = () => ({ members: [], records: [], departments: ["BCA", "BBA", "BCOM", "BSC", "BA English", "Other"], deleted: [], books: [], deletedDepartments: [] });
 function readLocalLibraryData() {
   try {
@@ -80,11 +81,19 @@ async function apiRequest(path, options = {}) {
 }
 
 async function uploadPhoto(dataUrl) {
+  if (DEMO_MODE) return dataUrl;
   const result = await apiRequest("/api/photo", { method: "POST", body: JSON.stringify({ photo: dataUrl }) });
   return result.pathname;
 }
 
 function loadPrivatePhoto(pathname) {
+  if (pathname?.startsWith("data:image/")) {
+    privatePhotoUrls.set(pathname, pathname);
+    document.querySelectorAll("img[data-private-photo]").forEach(image => {
+      if (image.dataset.privatePhoto === pathname) image.src = pathname;
+    });
+    return Promise.resolve(pathname);
+  }
   if (privatePhotoUrls.has(pathname)) return Promise.resolve(privatePhotoUrls.get(pathname));
   if (privatePhotoRequests.has(pathname)) return privatePhotoRequests.get(pathname);
 
@@ -129,6 +138,10 @@ function hydratePrivatePhotos(container = document) {
 async function saveData() {
   const snapshot = structuredClone(currentLibraryData());
   updateReminderCount();
+  if (DEMO_MODE) {
+    cacheLibraryData(snapshot);
+    return true;
+  }
   saveQueue = saveQueue.catch(() => {}).then(async () => {
     await apiRequest("/api/library", { method: "PUT", body: JSON.stringify({ data: snapshot }) });
   });
@@ -144,6 +157,7 @@ async function saveData() {
 
 async function loadCloudData() {
   const cached = currentLibraryData();
+  if (DEMO_MODE) return;
   const hasLibraryData = cached.members.length > 0 || cached.records.length > 0 || cached.deleted.length > 0;
   const hasCustomDepartments = JSON.stringify(cached.departments) !== JSON.stringify(defaultLibraryData().departments);
   const hadCachedData = hasLibraryData || hasCustomDepartments;
@@ -1246,6 +1260,10 @@ loginForm.addEventListener("submit", async event => {
 });
 
 document.getElementById("logoutButton").addEventListener("click", () => {
+  if (DEMO_MODE) {
+    showToast("Demo mode is open. No sign-in is required.");
+    return;
+  }
   sessionStorage.removeItem("campusLibraryToken");
   loginScreen.classList.remove("hidden");
   appLocked.classList.remove("unlocked");
@@ -1256,7 +1274,11 @@ document.getElementById("logoutButton").addEventListener("click", () => {
 if (localStorage.getItem("campusLibraryTheme") === "dark") document.body.classList.add("dark");
 setColorTheme(localStorage.getItem("campusLibraryColorTheme") || "burgundy");
 render();
-if (sessionStorage.getItem("campusLibraryToken")) {
+if (DEMO_MODE) {
+  loginScreen.classList.add("hidden");
+  appLocked.classList.add("unlocked");
+  render();
+} else if (sessionStorage.getItem("campusLibraryToken")) {
   loadCloudData().then(() => {
     render();
     unlockApp();

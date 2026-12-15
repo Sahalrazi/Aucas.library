@@ -1,5 +1,9 @@
 # AUCAS Library
 
+## Demo mode
+
+The app opens directly in demo mode without a login screen or external account setup. Changes are stored in browser `localStorage`, so data remains on the current device between visits. This mode is suitable for previews and demonstrations; configure Neon/Vercel storage and re-enable authenticated mode for shared production data.
+
 ## Dashboard and reports
 
 The dashboard combines library totals, monthly issue/return activity, department borrowing, borrowing trends, recent transactions, and quick actions. Library reports can be filtered by week, month, status, department, or a custom date range and downloaded as a PDF. Student lists can be exported by department as CSV. Dashboard colours and dark mode are available under Settings.
