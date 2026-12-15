@@ -324,13 +324,32 @@ function renderDashboard() {
       issued: (monthlyCounts.get(key) || { issued: 0 }).issued
     };
   });
-  const trendMax = Math.max(...trends.map(item => item.issued), 1);
+  const trendSeries = departments.slice(0, 5).map(([department]) => ({
+    department,
+    values: lineMonths.map(date => {
+      const key = monthKey(date);
+      return state.records.reduce((count, record) => {
+        if (!record.issueDate?.startsWith(key)) return count;
+        const member = memberById.get(record.memberId);
+        return count + (member?.department === department ? 1 : 0);
+      }, 0);
+    })
+  }));
+  const trendMax = Math.max(...trends.map(item => item.issued), ...trendSeries.flatMap(series => series.values), 1);
   const points = trends.map((item, index) => {
     const x = 30 + index * 88;
     const y = 132 - item.issued / trendMax * 100;
     return `${x},${y}`;
   }).join(" ");
   const areaPoints = `30,132 ${points} 470,132`;
+  const trendPolylines = trendSeries.map((series, seriesIndex) => {
+    const seriesPoints = series.values.map((value, index) => {
+      const x = 30 + index * 88;
+      const y = 132 - value / trendMax * 100;
+      return `${x},${y}`;
+    }).join(" ");
+    return `<polyline class="trend-line trend-line-${seriesIndex}" style="stroke:${chartColors[seriesIndex % chartColors.length]}" points="${seriesPoints}"/>${series.values.map((value,index) => `<circle class="trend-point" style="stroke:${chartColors[seriesIndex % chartColors.length]}" cx="${30+index*88}" cy="${132-value/trendMax*100}" r="3"><title>${escapeHtml(series.department)}: ${value} issues</title></circle>`).join("")}`;
+  }).join("");
   const recent = [...state.records].reverse().slice(0, 5);
   const studentCount = state.members.reduce((count, member) => count + (member.type === "student" ? 1 : 0), 0);
   root.innerHTML = `
@@ -349,7 +368,7 @@ function renderDashboard() {
         <div class="department-chart-content"><div class="department-donut" style="--pie:${pieStops.length ? `conic-gradient(${pieStops.join(",")})` : "conic-gradient(var(--line) 0 100%)"}"><div><strong>${departmentTotal}</strong><small>Issues</small></div></div><div class="department-legend">${departments.length ? departments.slice(0,5).map(([name,count],index)=>`<span><i style="--legend:${chartColors[index%chartColors.length]}"></i>${escapeHtml(name)}<strong>${departmentTotal ? Math.round(count/departmentTotal*100) : 0}%</strong></span>`).join("") : `<span class="chart-empty">Issue a book to see department activity.</span>`}</div></div>
       </article>
       <article class="panel dashboard-chart trend-chart"><div class="panel-header"><h2>${icon("return")} Borrowing Trends</h2><span class="chart-total">Last 6 months</span></div>
-        <div class="trend-plot"><svg viewBox="0 0 500 165" role="img" aria-label="Monthly book issues over the last six months"><defs><linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#b3244a" stop-opacity=".25"/><stop offset="100%" stop-color="#b3244a" stop-opacity="0"/></linearGradient></defs><path class="trend-gridline" d="M30 32H470M30 82H470M30 132H470"/><polygon class="trend-area" points="${areaPoints}"/><polyline class="trend-line" points="${points}"/>${trends.map((item,index)=>`<circle class="trend-point" cx="${30+index*88}" cy="${132-item.issued/trendMax*100}" r="4"><title>${item.issued} issues</title></circle>`).join("")}</svg><div class="trend-labels">${trends.map(item=>`<span>${item.label}</span>`).join("")}</div></div>
+        <div class="trend-plot"><svg viewBox="0 0 500 165" role="img" aria-label="Monthly book issues by department over the last six months"><defs><linearGradient id="trendFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#b3244a" stop-opacity=".18"/><stop offset="100%" stop-color="#b3244a" stop-opacity="0"/></linearGradient></defs><path class="trend-gridline" d="M30 32H470M30 82H470M30 132H470"/><polygon class="trend-area" points="${areaPoints}"/>${trendPolylines || `<polyline class="trend-line" points="${points}"/>`}${trends.map((item,index)=>`<circle class="trend-point trend-total-point" cx="${30+index*88}" cy="${132-item.issued/trendMax*100}" r="3"><title>${item.issued} total issues</title></circle>`).join("")}</svg><div class="trend-labels">${trends.map(item=>`<span>${item.label}</span>`).join("")}</div></div>
       </article>
     </section>
     <section class="dashboard-lower">
@@ -428,6 +447,7 @@ function renderBooks() {
         <div class="form-grid">
           <label class="field full"><span>Member type</span><select id="memberTypeFilter"><option value="">All members</option><option value="student" ${memberType === "student" ? "selected" : ""}>Student</option><option value="teacher" ${memberType === "teacher" ? "selected" : ""}>Teacher</option></select></label>
           <label class="field full"><span>Department</span><select id="issueDepartment"><option value="">Select department</option>${state.departments.map(dept => `<option>${escapeHtml(dept)}</option>`).join("")}</select></label>
+          <label class="field full"><span>Student year</span><select id="issueYear"><option value="">All years</option><option>First Year</option><option>Second Year</option><option>Third Year</option></select></label>
           <label class="field full"><span>Select member</span><select name="memberId" id="memberSelect" required><option value="">Choose department first</option></select></label>
           <label class="field full"><span>Book name</span><input name="book" list="catalogBooks" required placeholder="Enter the book title" /><datalist id="catalogBooks">${state.books.map(book => `<option value="${escapeHtml(book.name)}"></option>`).join("")}</datalist></label>
           <label class="field"><span>Issued date</span><input name="issueDate" type="date" required /></label>
@@ -459,11 +479,13 @@ function updateMemberPreview() {
 function refreshIssueMembers() {
   const type = document.getElementById("memberTypeFilter")?.value || "";
   const department = document.getElementById("issueDepartment")?.value || "";
+  const year = document.getElementById("issueYear")?.value || "";
   const select = document.getElementById("memberSelect");
   if (!select) return;
   const options = state.members.filter(member =>
     (!type || member.type === type) &&
-    (!department || member.department === department)
+    (!department || member.department === department) &&
+    (!year || member.year === year)
   );
   select.innerHTML = `<option value="">Choose a member</option>${options.map(member => `<option value="${member.id}">${escapeHtml(member.name)} — ${escapeHtml(member.year || "Faculty")}</option>`).join("")}`;
   updateMemberPreview();
@@ -1185,6 +1207,9 @@ document.addEventListener("change", event => {
   if (event.target.id === "issueDepartment") {
     refreshIssueMembers();
   }
+  if (event.target.id === "issueYear") {
+    refreshIssueMembers();
+  }
 });
 
 document.getElementById("issueForm")?.addEventListener("submit", event => {});
@@ -1258,8 +1283,6 @@ document.getElementById("globalSearch").addEventListener("input", event => {
   if (["students","teachers","books","records"].includes(state.page)) render();
 });
 
-document.getElementById("themeToggle").addEventListener("click", toggleDarkMode);
-document.getElementById("topThemeToggle").addEventListener("click", toggleDarkMode);
 document.getElementById("mobileMenu").addEventListener("click", () => {
   const isOpen = document.querySelector(".sidebar").classList.toggle("open");
   document.getElementById("navBackdrop").classList.toggle("open", isOpen);

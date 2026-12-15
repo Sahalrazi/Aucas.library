@@ -665,13 +665,28 @@ body.theme-plum {
   color: #fff;
 }
 .sidebar .brand {
+  position: relative;
   justify-content: center;
   height: 108px;
   margin: 0 6px 26px;
 }
+.sidebar .brand::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  width: 188px;
+  height: 78px;
+  transform: translateX(-50%);
+  border-radius: 34px 34px 12px 12px;
+  background: #fff;
+  box-shadow: 0 10px 24px rgba(45,8,20,.16);
+}
 .sidebar .brand img {
+  position: relative;
+  z-index: 1;
   width: 160px;
-  height: 104px;
+  height: 82px;
   object-fit: contain;
   filter: none;
 }
