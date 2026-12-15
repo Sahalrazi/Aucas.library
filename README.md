@@ -2,7 +2,7 @@
 
 ## Demo mode
 
-The app opens directly in demo mode without a login screen or external account setup. Changes are stored in browser `localStorage`, so data remains on the current device between visits. This mode is suitable for previews and demonstrations; configure Neon/Vercel storage and re-enable authenticated mode for shared production data.
+The app opens directly in demo mode without a login screen or external account setup. Changes are stored in browser `localStorage` and synchronized through Neon when `DATABASE_URL` is available. Set `DEMO_PUBLIC_MODE=false` to require signed-in access.
 
 ## Dashboard and reports
 

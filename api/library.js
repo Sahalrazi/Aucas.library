@@ -13,7 +13,8 @@ module.exports = async function handler(req, res) {
     res.setHeader("Allow", "GET, PUT");
     return sendJson(res, 405, { error: "Method not allowed" });
   }
-  if (!verify(req)) return sendJson(res, 401, { error: "Session expired. Please sign in again." });
+  const publicDemoMode = process.env.DEMO_PUBLIC_MODE !== "false";
+  if (!publicDemoMode && !verify(req)) return sendJson(res, 401, { error: "Session expired. Please sign in again." });
 
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString) return sendJson(res, 503, { error: "Cloud database is not configured in Vercel." });

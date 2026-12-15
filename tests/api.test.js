@@ -66,6 +66,7 @@ test("single access code login issues a signed session and rejects invalid codes
 test("library API requires a valid session and stores shared state in Neon", async () => {
   process.env.LIBRARY_SESSION_SECRET = "test-secret-that-is-long-enough-123";
   process.env.DATABASE_URL = "postgresql://test-connection";
+  process.env.DEMO_PUBLIC_MODE = "false";
   const database = require("../api/_database");
   const originalGetSql = database.getSql;
   const calls = [];

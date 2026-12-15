@@ -140,6 +140,11 @@ async function saveData() {
   updateReminderCount();
   if (DEMO_MODE) {
     cacheLibraryData(snapshot);
+    try {
+      await apiRequest("/api/library", { method: "PUT", body: JSON.stringify({ data: snapshot }) });
+    } catch (error) {
+      showToast(`Saved on this device. Cloud sync unavailable: ${error.message}`);
+    }
     return true;
   }
   saveQueue = saveQueue.catch(() => {}).then(async () => {
@@ -157,7 +162,23 @@ async function saveData() {
 
 async function loadCloudData() {
   const cached = currentLibraryData();
-  if (DEMO_MODE) return;
+  if (DEMO_MODE) {
+    try {
+      const result = await apiRequest("/api/library");
+      if (result.data) {
+        state.members = result.data.members || cached.members;
+        state.records = result.data.records || cached.records;
+        state.departments = result.data.departments || cached.departments;
+        state.deleted = result.data.deleted || cached.deleted;
+        state.books = result.data.books || cached.books;
+        state.deletedDepartments = result.data.deletedDepartments || cached.deletedDepartments;
+        cacheLibraryData(currentLibraryData());
+      }
+    } catch (error) {
+      showToast(`Opening demo data from this device: ${error.message}`);
+    }
+    return;
+  }
   const hasLibraryData = cached.members.length > 0 || cached.records.length > 0 || cached.deleted.length > 0;
   const hasCustomDepartments = JSON.stringify(cached.departments) !== JSON.stringify(defaultLibraryData().departments);
   const hadCachedData = hasLibraryData || hasCustomDepartments;
@@ -393,7 +414,7 @@ function renderPeople(type) {
     <div class="page-header"><div><h1>${title}</h1><p>${isStudent && !state.deptFilter ? "Select a department to view members." : `${members.length} ${isStudent ? "students" : "teachers"} in the library system.`}</p></div><div class="header-actions">${isStudent && state.deptFilter ? `<button class="button secondary" id="exportDepartmentStudents">Export student list</button>` : ""}<button class="button secondary" id="openRecycleBin">Recycle Bin (${state.deleted.length})</button><button class="button primary" data-open-person="${type}">${icon("plus")} Add ${isStudent ? "Student" : "Teacher"}</button></div></div>
     <div class="toolbar"><div class="filters"><select class="filter-select" id="departmentFilter"><option value="" ${!state.deptFilter ? "selected":""}>Select Department</option>${departments.map(dept => `<option ${state.deptFilter === dept ? "selected":""}>${escapeHtml(dept)}</option>`).join("")}</select><button type="button" class="button secondary manage-departments" id="manageDepartments">+ Add Department</button></div></div>
     ${members.length ? `<div class="person-grid">${members.map(member => `
-      <article class="person-card">${avatar(member)}<h3>${escapeHtml(member.name)}</h3><p>${escapeHtml(member.department)}${member.year ? ` · ${escapeHtml(member.year)}` : ""}</p><div class="person-phone">+${escapeHtml(member.phone)}</div><div class="card-actions"><button class="small-button" data-view-member="${member.id}">View details</button><button class="small-button whatsapp" data-whatsapp="${member.id}">WhatsApp</button><button class="small-button danger-text" data-delete-member="${member.id}">Delete</button></div></article>
+      <article class="person-card">${avatar(member)}<h3>${escapeHtml(member.name)}</h3><p>${escapeHtml(member.department)}${member.year ? ` · ${escapeHtml(member.year)}` : ""}</p><div class="person-phone">+${escapeHtml(member.phone)}</div><div class="card-actions"><button class="small-button" data-view-member="${member.id}">View details</button><button class="small-button" data-edit-member="${member.id}">Edit</button><button class="small-button whatsapp" data-whatsapp="${member.id}">WhatsApp</button><button class="small-button danger-text" data-delete-member="${member.id}">Delete</button></div></article>
     `).join("")}</div>` : `<div class="panel empty-state"><strong>${isStudent && !state.deptFilter ? "Select a department" : "No members found"}</strong>${isStudent && !state.deptFilter ? "Choose BCA, BBA or another department to view students." : `Add a ${isStudent ? "student" : "teacher"} or change the department filter.`}</div>`}`;
 }
 
@@ -650,6 +671,9 @@ function renderSettings() {
           <button type="button" class="theme-card ${selectedTheme === "burgundy" ? "active" : ""}" data-color-theme="burgundy"><span class="theme-preview theme-preview-burgundy"></span><strong>Library Burgundy</strong></button>
           <button type="button" class="theme-card ${selectedTheme === "blue" ? "active" : ""}" data-color-theme="blue"><span class="theme-preview theme-preview-blue"></span><strong>Classic Blue</strong></button>
           <button type="button" class="theme-card ${selectedTheme === "sage" ? "active" : ""}" data-color-theme="sage"><span class="theme-preview theme-preview-sage"></span><strong>Library Sage</strong></button>
+          <button type="button" class="theme-card ${selectedTheme === "navy" ? "active" : ""}" data-color-theme="navy"><span class="theme-preview theme-preview-navy"></span><strong>Midnight Navy</strong></button>
+          <button type="button" class="theme-card ${selectedTheme === "emerald" ? "active" : ""}" data-color-theme="emerald"><span class="theme-preview theme-preview-emerald"></span><strong>Emerald Library</strong></button>
+          <button type="button" class="theme-card ${selectedTheme === "plum" ? "active" : ""}" data-color-theme="plum"><span class="theme-preview theme-preview-plum"></span><strong>Modern Plum</strong></button>
         </div>
       </article>
       <article class="panel settings-panel">
@@ -657,15 +681,15 @@ function renderSettings() {
         <button type="button" class="setting-toggle ${isDark ? "enabled" : ""}" data-toggle-dark aria-pressed="${isDark}"><span>${isDark ? "Dark mode is on" : "Dark mode is off"}</span><i></i></button>
       </article>
       <article class="panel settings-panel settings-data">
-        <div class="settings-heading"><span class="settings-symbol">${icon("users")}</span><div><h2>Library data</h2><p>Records are synchronized across signed-in devices using the shared cloud database.</p></div></div>
+        <div class="settings-heading"><span class="settings-symbol">${icon("users")}</span><div><h2>Library data</h2><p>Demo records are saved on this device and synchronized with the shared demo database.</p></div></div>
       </article>
     </section>`;
 }
 
 function setColorTheme(theme) {
-  const validThemes = ["burgundy", "blue", "sage"];
+  const validThemes = ["burgundy", "blue", "sage", "navy", "emerald", "plum"];
   if (!validThemes.includes(theme)) return;
-  document.body.classList.remove("theme-blue", "theme-sage");
+  document.body.classList.remove("theme-blue", "theme-sage", "theme-navy", "theme-emerald", "theme-plum");
   if (theme !== "burgundy") document.body.classList.add(`theme-${theme}`);
   localStorage.setItem("campusLibraryColorTheme", theme);
   if (state.page === "settings") renderSettings();
@@ -722,16 +746,31 @@ function render() {
   hydratePrivatePhotos();
 }
 
-function openPersonModal(type) {
+let editingMemberId = null;
+
+function openPersonModal(type, member = null) {
   personForm.reset();
   photoData = "";
+  editingMemberId = member?.id || null;
+  personForm.elements.type.value = member?.type || type;
   document.getElementById("photoPreview").innerHTML = `<svg viewBox="0 0 24 24"><path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z"/></svg>`;
-  document.getElementById("personType").value = type;
-  document.getElementById("personModalTitle").textContent = type === "student" ? "Add Student" : "Add Teacher";
+  document.getElementById("personType").value = member?.type || type;
+  document.getElementById("personModalTitle").textContent = member ? `Edit ${member.type === "student" ? "Student" : "Teacher"}` : (type === "student" ? "Add Student" : "Add Teacher");
   const departmentSelect = personForm.elements.department;
   departmentSelect.innerHTML = `<option value="">Select department</option>${state.departments.map(department => `<option>${escapeHtml(department)}</option>`).join("")}`;
-  if (type === "student" && state.deptFilter) departmentSelect.value = state.deptFilter;
-  document.querySelector(".student-year").style.display = type === "student" ? "flex" : "none";
+  if (member) {
+    personForm.elements.name.value = member.name;
+    departmentSelect.value = member.department;
+    personForm.elements.year.value = member.year || "";
+    personForm.elements.phone.value = member.phone;
+    if (member.photo) {
+      photoData = member.photo;
+      document.getElementById("photoPreview").innerHTML = `<img src="${escapeHtml(member.photo)}" alt="${escapeHtml(member.name)}">`;
+    }
+  } else if (type === "student" && state.deptFilter) {
+    departmentSelect.value = state.deptFilter;
+  }
+  document.querySelector(".student-year").style.display = (member?.type || type) === "student" ? "flex" : "none";
   personModal.classList.add("open");
   personModal.setAttribute("aria-hidden", "false");
   personForm.elements.name.focus();
@@ -740,6 +779,7 @@ function openPersonModal(type) {
 function closePersonModal() {
   personModal.classList.remove("open");
   personModal.setAttribute("aria-hidden", "true");
+  editingMemberId = null;
 }
 
 function openRecycleBin() {
@@ -878,25 +918,46 @@ personForm.addEventListener("submit", async event => {
       return;
     }
   }
-  const member = {
-    id: `m${Date.now()}`,
-    type,
-    name: data.get("name").trim(),
-    department: data.get("department"),
-    year: type === "student" ? data.get("year") : "",
-    phone: data.get("phone").trim(),
-    photo
-  };
-  state.members.push(member);
+  let member;
+  let previous = null;
+  if (editingMemberId) {
+    member = state.members.find(item => item.id === editingMemberId);
+    if (!member) { closePersonModal(); return; }
+    previous = structuredClone(member);
+    Object.assign(member, {
+      type,
+      name: data.get("name").trim(),
+      department: data.get("department"),
+      year: type === "student" ? data.get("year") : "",
+      phone: data.get("phone").trim(),
+      photo
+    });
+  } else {
+    member = {
+      id: `m${Date.now()}`,
+      type,
+      name: data.get("name").trim(),
+      department: data.get("department"),
+      year: type === "student" ? data.get("year") : "",
+      phone: data.get("phone").trim(),
+      photo
+    };
+    state.members.push(member);
+  }
   if (!await saveData()) {
-    state.members = state.members.filter(item => item.id !== member.id);
+    if (editingMemberId) {
+      Object.assign(member, previous);
+    } else {
+      state.members = state.members.filter(item => item.id !== member.id);
+    }
     return;
   }
   closePersonModal();
   state.page = type === "student" ? "students" : "teachers";
   state.deptFilter = type === "student" ? member.department : "";
   render();
-  showToast(`${member.name} added successfully`);
+  showToast(`${member.name} ${editingMemberId ? "updated" : "added"} successfully`);
+  editingMemberId = null;
 });
 
 function closeMobileNavigation() {
@@ -930,6 +991,11 @@ document.addEventListener("click", async event => {
   if (pageLink) { state.page = pageLink.dataset.pageLink; state.search = ""; closeMobileNavigation(); render(); }
   const openPerson = event.target.closest("[data-open-person]");
   if (openPerson) openPersonModal(openPerson.dataset.openPerson);
+  const editMember = event.target.closest("[data-edit-member]");
+  if (editMember) {
+    const member = state.members.find(item => item.id === editMember.dataset.editMember);
+    if (member) openPersonModal(member.type, member);
+  }
   if (event.target.closest("[data-close-modal]")) closePersonModal();
 
   const viewMember = event.target.closest("[data-view-member]");
@@ -1179,6 +1245,10 @@ document.addEventListener("submit", async event => {
   const member = state.members.find(item => item.id === record.memberId);
   state.pendingIssue = record.id;
   event.target.reset();
+  const memberSelect = document.getElementById("memberSelect");
+  if (memberSelect) {
+    memberSelect.value = record.memberId;
+  }
   updateMemberPreview();
   showToast(`"${record.book}" issued and saved successfully`);
 });
@@ -1277,7 +1347,7 @@ render();
 if (DEMO_MODE) {
   loginScreen.classList.add("hidden");
   appLocked.classList.add("unlocked");
-  render();
+  loadCloudData().finally(() => render());
 } else if (sessionStorage.getItem("campusLibraryToken")) {
   loadCloudData().then(() => {
     render();
