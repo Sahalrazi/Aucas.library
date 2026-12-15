@@ -173,6 +173,16 @@ async function loadCloudData() {
         state.books = result.data.books || cached.books;
         state.deletedDepartments = result.data.deletedDepartments || cached.deletedDepartments;
         cacheLibraryData(currentLibraryData());
+      } else {
+        const hasCachedData = cached.members.length || cached.records.length || cached.deleted.length ||
+          JSON.stringify(cached.departments) !== JSON.stringify(defaultLibraryData().departments) ||
+          cached.books.length || cached.deletedDepartments.length;
+        if (hasCachedData) {
+          await saveData();
+        } else {
+          Object.assign(state, defaultLibraryData());
+          cacheLibraryData(currentLibraryData());
+        }
       }
     } catch (error) {
       showToast(`Opening demo data from this device: ${error.message}`);

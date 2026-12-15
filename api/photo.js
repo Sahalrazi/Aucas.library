@@ -15,7 +15,8 @@ module.exports = async function handler(req, res) {
     res.setHeader("Allow", "GET, POST");
     return sendJson(res, 405, { error: "Method not allowed" });
   }
-  if (!verify(req)) return sendJson(res, 401, { error: "Session expired. Please sign in again." });
+  const publicDemoMode = process.env.DEMO_PUBLIC_MODE !== "false";
+  if (!publicDemoMode && !verify(req)) return sendJson(res, 401, { error: "Session expired. Please sign in again." });
   if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return sendJson(res, 503, { error: "Photo storage is not configured. Connect a Vercel Blob store to this project." });
   }

@@ -2,7 +2,7 @@
 
 ## Demo mode
 
-The app opens directly in demo mode without a login screen or external account setup. Changes are stored in browser `localStorage` and synchronized through Neon when `DATABASE_URL` is available. Set `DEMO_PUBLIC_MODE=false` to require signed-in access.
+The app opens directly in demo mode without a login screen or external account setup. Student details, circulation records, departments, books, and uploaded photos are synchronized through Neon and Vercel Blob when their environment variables are configured. Browser `localStorage` is a fallback cache and preserves edits if cloud sync is temporarily unavailable. Set `DEMO_PUBLIC_MODE=false` to require signed-in access.
 
 ## Dashboard and reports
 
