@@ -645,6 +645,72 @@ body.theme-plum {
   --primary: #79b58d;
   --primary-soft: #23392c;
 }
+.dark.theme-burgundy {
+  --bg: #171922;
+  --panel: #20212a;
+  --panel-soft: #272532;
+  --text: #f5edf0;
+  --muted: #b1aab2;
+  --line: #38323b;
+  --primary: #e05e7d;
+  --primary-soft: #522638;
+  --shadow: 0 12px 32px rgba(0,0,0,.24);
+}
+.dark.theme-blue {
+  --bg: #111827;
+  --panel: #19243a;
+  --panel-soft: #202d49;
+  --text: #edf2fb;
+  --muted: #a9b3c7;
+  --line: #30405e;
+  --primary: #8491f3;
+  --primary-soft: #293154;
+  --shadow: 0 12px 32px rgba(0,0,0,.24);
+}
+.dark.theme-sage {
+  --bg: #142019;
+  --panel: #1b2a22;
+  --panel-soft: #22352a;
+  --text: #edf5f0;
+  --muted: #a4b6aa;
+  --line: #31503e;
+  --primary: #79b58d;
+  --primary-soft: #23392c;
+  --shadow: 0 12px 32px rgba(0,0,0,.24);
+}
+.dark.theme-navy {
+  --bg: #101827;
+  --panel: #18243a;
+  --panel-soft: #20304a;
+  --text: #edf3fb;
+  --muted: #a7b3c8;
+  --line: #2d405f;
+  --primary: #6e95d1;
+  --primary-soft: #263a61;
+  --shadow: 0 12px 32px rgba(0,0,0,.24);
+}
+.dark.theme-emerald {
+  --bg: #102019;
+  --panel: #192b22;
+  --panel-soft: #20382b;
+  --text: #edf7f1;
+  --muted: #a6bbad;
+  --line: #2e503c;
+  --primary: #62bc8c;
+  --primary-soft: #244636;
+  --shadow: 0 12px 32px rgba(0,0,0,.24);
+}
+.dark.theme-plum {
+  --bg: #1d1720;
+  --panel: #291f2d;
+  --panel-soft: #33253a;
+  --text: #f5edf7;
+  --muted: #b9aabd;
+  --line: #46354d;
+  --primary: #bc7ab2;
+  --primary-soft: #4b3048;
+  --shadow: 0 12px 32px rgba(0,0,0,.24);
+}
 .app-shell {
   display: grid;
   grid-template-columns: 244px minmax(0,1fr);
@@ -678,7 +744,7 @@ body.theme-plum {
   width: 188px;
   height: 78px;
   transform: translateX(-50%);
-  border-radius: 34px 34px 12px 12px;
+  border-radius: 12px 54px 54px 12px;
   background: #fff;
   box-shadow: 0 10px 24px rgba(45,8,20,.16);
 }
@@ -806,12 +872,13 @@ body.theme-plum .sidebar .nav-item.active {
 .topbar .search-wrap {
   width: min(390px,42vw);
   flex: 0 1 390px;
-  height: 42px;
-  border: 0;
-  border-radius: 22px;
-  background: #f8f0f2;
-  min-width: 180px;
+  height: 44px;
+  border: 1px solid #edf0f5;
+  border-radius: 12px;
+  background: #f7f9fc;
+  min-width: 220px;
   display: flex;
+  box-shadow: 0 5px 14px rgba(65,79,112,.04);
 }
 .dark .topbar .search-wrap {
   background: #f8f0f2;

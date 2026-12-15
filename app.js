@@ -692,7 +692,7 @@ function renderAbout() {
 }
 
 function renderSettings() {
-  const selectedTheme = localStorage.getItem("campusLibraryColorTheme") || "burgundy";
+  const selectedTheme = localStorage.getItem("campusLibraryColorTheme") || "plum";
   const isDark = document.body.classList.contains("dark");
   root.innerHTML = `
     <div class="page-header"><div><p class="eyebrow">Preferences</p><h1>Settings</h1><p>Personalize your library workspace.</p></div></div>
@@ -1375,7 +1375,7 @@ document.getElementById("logoutButton").addEventListener("click", () => {
 });
 
 if (localStorage.getItem("campusLibraryTheme") === "dark") document.body.classList.add("dark");
-setColorTheme(localStorage.getItem("campusLibraryColorTheme") || "burgundy");
+setColorTheme(localStorage.getItem("campusLibraryColorTheme") || "plum");
 render();
 if (DEMO_MODE) {
   loginScreen.classList.add("hidden");
