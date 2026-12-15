@@ -138,6 +138,7 @@ test("library API requires a valid session and stores shared state in Neon", asy
 test("photo API stores valid images in Vercel Blob and rejects unauthenticated uploads", async () => {
   process.env.LIBRARY_SESSION_SECRET = "test-secret-that-is-long-enough-123";
   process.env.BLOB_READ_WRITE_TOKEN = "test-token";
+  process.env.DEMO_PUBLIC_MODE = "false";
   const blobSdk = require("@vercel/blob");
   const originalPut = blobSdk.put;
   const originalGet = blobSdk.get;
@@ -198,6 +199,38 @@ test("photo API stores valid images in Vercel Blob and rejects unauthenticated u
     assert.match(uploads[0][0], /^library-photos\/.+\.png$/);
     assert.equal(uploads[0][2].access, "private");
   } finally {
+    delete process.env.DEMO_PUBLIC_MODE;
+    blobSdk.put = originalPut;
+    blobSdk.get = originalGet;
+  }
+});
+
+test("demo photo API permits public upload and read", async () => {
+  process.env.DEMO_PUBLIC_MODE = "true";
+  process.env.BLOB_READ_WRITE_TOKEN = "test-token";
+  const blobSdk = require("@vercel/blob");
+  const originalPut = blobSdk.put;
+  const originalGet = blobSdk.get;
+  delete require.cache[require.resolve("../api/photo")];
+  blobSdk.put = async (...args) => ({ pathname: "library-photos/demo-photo.png", args });
+  blobSdk.get = async () => ({
+    statusCode: 200,
+    blob: { contentType: "image/png" },
+    stream: new Response(Buffer.from("demo-photo")).body
+  });
+  const handler = require("../api/photo");
+  try {
+    const uploaded = responseStub();
+    await handler({ method: "POST", headers: {}, body: { photo: "data:image/png;base64,iVBORw0KGgo=" } }, uploaded);
+    assert.equal(uploaded.statusCode, 200);
+    assert.equal(uploaded.body.pathname, "library-photos/demo-photo.png");
+
+    const read = responseStub();
+    await handler({ method: "GET", headers: {}, query: { pathname: "library-photos/demo-photo.png" } }, read);
+    assert.equal(read.statusCode, 200);
+    assert.equal(read.body.toString(), "demo-photo");
+  } finally {
+    delete process.env.DEMO_PUBLIC_MODE;
     blobSdk.put = originalPut;
     blobSdk.get = originalGet;
   }

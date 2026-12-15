@@ -81,7 +81,6 @@ async function apiRequest(path, options = {}) {
 }
 
 async function uploadPhoto(dataUrl) {
-  if (DEMO_MODE) return dataUrl;
   const result = await apiRequest("/api/photo", { method: "POST", body: JSON.stringify({ photo: dataUrl }) });
   return result.pathname;
 }
@@ -99,9 +98,8 @@ function loadPrivatePhoto(pathname) {
 
   const request = (async () => {
     const token = sessionStorage.getItem("campusLibraryToken");
-    if (!token) throw new Error("Please sign in again to view photos.");
     const response = await fetch(`/api/photo?pathname=${encodeURIComponent(pathname)}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      ...(DEMO_MODE ? {} : { headers: token ? { Authorization: `Bearer ${token}` } : {} }),
       cache: "no-store"
     });
     if (!response.ok) {
@@ -139,6 +137,15 @@ async function saveData() {
   const snapshot = structuredClone(currentLibraryData());
   updateReminderCount();
   if (DEMO_MODE) {
+    for (const member of [...snapshot.members, ...snapshot.deleted]) {
+      if (member.photo?.startsWith("data:image/")) {
+        try {
+          member.photo = await uploadPhoto(member.photo);
+        } catch (error) {
+          showToast(`Photo saved locally only: ${error.message}`);
+        }
+      }
+    }
     cacheLibraryData(snapshot);
     try {
       await apiRequest("/api/library", { method: "PUT", body: JSON.stringify({ data: snapshot }) });
@@ -178,6 +185,16 @@ async function loadCloudData() {
           JSON.stringify(cached.departments) !== JSON.stringify(defaultLibraryData().departments) ||
           cached.books.length || cached.deletedDepartments.length;
         if (hasCachedData) {
+          for (const member of [...cached.members, ...cached.deleted]) {
+            if (member.photo?.startsWith("data:image/")) {
+              try {
+                member.photo = await uploadPhoto(member.photo);
+              } catch (error) {
+                showToast(`Photo saved locally only: ${error.message}`);
+              }
+            }
+          }
+          cacheLibraryData(cached);
           await saveData();
         } else {
           Object.assign(state, defaultLibraryData());
@@ -946,8 +963,13 @@ personForm.addEventListener("submit", async event => {
     try {
       photo = await uploadPhoto(photoData);
     } catch (error) {
-      showToast(`Photo upload failed: ${error.message}`);
-      return;
+      if (DEMO_MODE) {
+        photo = photoData;
+        showToast(`Photo saved locally. Cloud photo sync unavailable: ${error.message}`);
+      } else {
+        showToast(`Photo upload failed: ${error.message}`);
+        return;
+      }
     }
   }
   let member;
