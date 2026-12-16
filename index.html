@@ -165,6 +165,13 @@
         <div id="detailContent"></div>
       </div>
     </div>
+    <div class="modal-backdrop" id="cropModal" aria-hidden="true">
+      <div class="modal crop-modal" role="dialog" aria-modal="true" aria-labelledby="cropTitle">
+        <div class="modal-header"><div><p class="eyebrow">Photo adjustment</p><h2 id="cropTitle">Crop and position photo</h2></div><button class="close-button" data-close-crop aria-label="Close">×</button></div>
+        <div class="crop-editor"><canvas id="cropCanvas" width="500" height="500"></canvas></div>
+        <div class="crop-controls"><label><span>Zoom</span><input id="cropZoom" type="range" min="1" max="2.5" value="1" step="0.05" /></label><button type="button" class="button primary" id="applyCrop">Apply crop</button></div>
+      </div>
+    </div>
     <div class="toast" id="toast" role="status"></div>
     <div class="modal-backdrop" id="recycleModal" aria-hidden="true">
       <div class="modal recycle-modal" role="dialog" aria-modal="true" aria-labelledby="recycleTitle">

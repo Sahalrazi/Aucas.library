@@ -19,6 +19,7 @@ const state = {
   ...readLocalLibraryData(),
   page: "dashboard",
   deptFilter: "",
+  yearFilter: "",
   search: "",
   pendingIssue: null,
   reportDept: "",
@@ -294,7 +295,8 @@ function renderHome() {
       ${members.length ? members.map(member => {
         const records = state.records.filter(record => record.memberId === member.id);
         const active = records.filter(record => !record.returned).length;
-        return `<button type="button" class="profile-directory-card" data-profile-member="${member.id}">
+        const searchMatch = state.search && `${member.name} ${member.department || ""} ${member.position || ""} ${member.phone}`.toLowerCase().includes(state.search);
+        return `<button type="button" class="profile-directory-card${searchMatch ? " search-match" : ""}" data-profile-member="${member.id}">
           ${avatar(member)}
           <strong>${escapeHtml(member.name)}</strong>
           <span>${escapeHtml(member.type === "teacher" ? (member.position || "Faculty") : `${member.department}${member.year ? ` · ${member.year}` : ""}`)}</span>
@@ -472,12 +474,13 @@ function renderPeople(type) {
   const title = isStudent ? "Students" : "Teachers";
   const members = state.members.filter(member => member.type === type).filter(member =>
     (isStudent ? Boolean(state.deptFilter) && member.department === state.deptFilter : !state.deptFilter || member.department === state.deptFilter) &&
-    (!state.search || `${member.name} ${member.department} ${member.phone}`.toLowerCase().includes(state.search))
+    (!isStudent || !state.yearFilter || member.year === state.yearFilter) &&
+    (!state.search || `${member.name} ${member.department || ""} ${member.position || ""} ${member.phone}`.toLowerCase().includes(state.search))
   );
   const departments = state.departments;
   root.innerHTML = `
     <div class="page-header"><div><h1>${title}</h1><p>${isStudent && !state.deptFilter ? "Select a department to view members." : `${members.length} ${isStudent ? "students" : "teachers"} in the library system.`}</p></div><div class="header-actions">${isStudent && state.deptFilter ? `<button class="button secondary" id="exportDepartmentStudents">Export student list</button>` : ""}<button class="button secondary" id="openRecycleBin">Recycle Bin (${state.deleted.length})</button><button class="button primary" data-open-person="${type}">${icon("plus")} Add ${isStudent ? "Student" : "Teacher"}</button></div></div>
-    <div class="toolbar"><div class="filters"><select class="filter-select" id="departmentFilter"><option value="" ${!state.deptFilter ? "selected":""}>Select Department</option>${departments.map(dept => `<option ${state.deptFilter === dept ? "selected":""}>${escapeHtml(dept)}</option>`).join("")}</select><button type="button" class="button secondary manage-departments" id="manageDepartments">+ Add Department</button></div></div>
+    <div class="toolbar"><div class="filters"><select class="filter-select" id="departmentFilter"><option value="" ${!state.deptFilter ? "selected":""}>Select Department</option>${departments.map(dept => `<option ${state.deptFilter === dept ? "selected":""}>${escapeHtml(dept)}</option>`).join("")}</select>${isStudent ? `<select class="filter-select" id="yearFilter"><option value="">All Years</option><option ${state.yearFilter === "First Year" ? "selected" : ""}>First Year</option><option ${state.yearFilter === "Second Year" ? "selected" : ""}>Second Year</option><option ${state.yearFilter === "Third Year" ? "selected" : ""}>Third Year</option></select>` : ""}<button type="button" class="button secondary manage-departments" id="manageDepartments">+ Add Department</button></div></div>
     ${members.length ? `<div class="person-grid">${members.map(member => `
       <article class="person-card">${avatar(member)}<h3>${escapeHtml(member.name)}</h3><p>${escapeHtml(isStudent ? `${member.department}${member.year ? ` · ${member.year}` : ""}` : (member.position || "Faculty"))}</p><div class="person-phone">+${escapeHtml(member.phone)}</div><div class="card-actions"><button class="small-button" data-view-member="${member.id}">View details</button><button class="small-button" data-edit-member="${member.id}">Edit</button><button class="small-button whatsapp" data-whatsapp="${member.id}">WhatsApp</button><button class="small-button danger-text" data-delete-member="${member.id}">Delete</button></div></article>
     `).join("")}</div>` : `<div class="panel empty-state"><strong>${isStudent && !state.deptFilter ? "Select a department" : "No members found"}</strong>${isStudent && !state.deptFilter ? "Choose BCA, BBA or another department to view students." : `Add a ${isStudent ? "student" : "teacher"} or change the department filter.`}</div>`}`;
@@ -872,7 +875,7 @@ function openRecycleBin() {
   const departmentRows = state.deletedDepartments.map(department =>
     `<div class="recycle-row department-recycle-row"><div class="department-icon">${escapeHtml(department).slice(0, 2).toUpperCase()}</div><div><strong>${escapeHtml(department)}</strong><small>Department</small></div><button class="small-button whatsapp" data-restore-department="${escapeHtml(department)}">Restore</button></div>`
   ).join("");
-  content.innerHTML = `<div class="recycle-section"><h3>Members</h3>${memberRows || `<div class="empty-state compact"><strong>No deleted members</strong></div>`}</div><div class="recycle-section"><h3>Departments</h3>${departmentRows || `<div class="empty-state compact"><strong>No deleted departments</strong></div>`}</div>`;
+  content.innerHTML = `<div class="recycle-actions"><button type="button" class="button danger" data-empty-recycle ${(state.deleted.length || state.deletedDepartments.length) ? "" : "disabled"}>Clear Recycle Bin</button></div><div class="recycle-section"><h3>Members</h3>${memberRows || `<div class="empty-state compact"><strong>No deleted members</strong></div>`}</div><div class="recycle-section"><h3>Departments</h3>${departmentRows || `<div class="empty-state compact"><strong>No deleted departments</strong></div>`}</div>`;
   hydratePrivatePhotos(content);
   recycleModal.classList.add("open");
   recycleModal.setAttribute("aria-hidden", "false");
@@ -947,39 +950,101 @@ function openMemberDetails(member) {
       ${member.year ? `<div class="detail-row"><span>Year</span><strong>${escapeHtml(member.year)}</strong></div>` : ""}
       ${member.position ? `<div class="detail-row"><span>Position</span><strong>${escapeHtml(member.position)}</strong></div>` : ""}
       <div class="detail-row"><span>Phone</span><strong>+${escapeHtml(member.phone)}</strong></div>
-    </div><div class="detail-actions"><label class="print-status"><span>Print history</span><select id="memberPrintStatus"><option value="all">All records</option><option value="issued">Issued only</option><option value="returned">Returned only</option></select></label><button class="button secondary" data-print-member="${member.id}" data-print-status="all">Print</button><button class="button primary" data-detail-whatsapp="${member.id}">WhatsApp</button></div></div></div>
+    </div><div class="detail-actions"><label class="print-status"><span>Download history</span><select id="memberPrintStatus"><option value="all">All records</option><option value="issued">Issued only</option><option value="returned">Returned only</option></select></label><button class="button secondary" data-print-member="${member.id}" data-print-status="all">Download PDF</button><button class="button primary" data-detail-whatsapp="${member.id}">WhatsApp</button></div></div></div>
     <div class="member-history"><div class="panel-header"><h2>Book history</h2><span>${records.length} record${records.length === 1 ? "" : "s"}</span></div><div class="table-wrap"><table><thead><tr><th>Book</th><th>Issued</th><th>Due</th><th>Status</th></tr></thead><tbody>${historyRows}</tbody></table></div></div>`;
   hydratePrivatePhotos(content);
   detailModal.classList.add("open");
   detailModal.setAttribute("aria-hidden", "false");
 }
 
+async function imageUrlToDataUrl(source) {
+  if (!source) return "";
+  if (source.startsWith("data:image/")) return source;
+  try {
+    const response = await fetch(source);
+    const blob = await response.blob();
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  } catch { return ""; }
+}
+
 async function printMemberProfile(memberId, statusFilter = "all") {
   const member = state.members.find(item => item.id === memberId);
   if (!member) return;
+  if (!window.jspdf) { showToast("PDF library could not be loaded"); return; }
+  const { jsPDF } = window.jspdf;
+  const pdf = new jsPDF({ unit:"pt", format:"a4" });
+  const pageWidth = pdf.internal.pageSize.getWidth();
   let photoSrc = "";
   if (member.photo) {
     if (member.photo.startsWith("data:image/")) photoSrc = member.photo;
     else {
-      try { photoSrc = await loadPrivatePhoto(member.photo); } catch { photoSrc = ""; }
+      try {
+        const objectUrl = await loadPrivatePhoto(member.photo);
+        photoSrc = await imageUrlToDataUrl(objectUrl);
+      } catch { photoSrc = ""; }
     }
   }
+  try {
+    const logoResponse = await fetch("assets/aucas-library-logo-transparent.png");
+    const logoBlob = await logoResponse.blob();
+    const logoData = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(logoBlob);
+    });
+    pdf.addImage(logoData, "PNG", 36, 24, 170, 64);
+  } catch (_) {}
   let records = state.records.filter(record => record.memberId === memberId).slice().reverse();
   if (statusFilter === "issued") records = records.filter(record => !record.returned);
   if (statusFilter === "returned") records = records.filter(record => record.returned);
   const role = member.type === "teacher"
     ? `${member.position || "Faculty"}${member.department ? ` · ${member.department}` : ""}`
     : `${member.department || ""}${member.year ? ` · ${member.year}` : ""}`;
-  const printWindow = window.open("", "_blank", "noopener,noreferrer");
-  if (!printWindow) { showToast("Allow pop-ups to print the profile"); return; }
-  printWindow.document.write(`<!doctype html><html><head><title>${escapeHtml(member.name)} - AUCAS Library</title><style>
-    @page{size:A4;margin:14mm}body{font-family:Arial,sans-serif;color:#1d2433}header{display:flex;align-items:center;gap:20px;border-bottom:3px solid #941331;padding-bottom:14px}header img,.initial{width:110px;height:110px;border-radius:16px;object-fit:cover}.initial{display:grid;place-items:center;background:#fae9ed;color:#941331;font-size:42px;font-weight:800}h1{margin:0 0 5px;font-size:28px}.role{color:#941331;font-weight:700}.meta{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0} .meta div{border:1px solid #ddd;padding:10px;border-radius:8px}.meta span{display:block;color:#777;font-size:10px;text-transform:uppercase}h2{font-size:16px;margin:24px 0 8px}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#941331;color:#fff;text-align:left}th,td{padding:9px;border:1px solid #ddd}tfoot td{font-weight:700}.footer{margin-top:18px;text-align:center;color:#777;font-size:10px}
-  </style></head><body><header>${photoSrc ? `<img src="${escapeHtml(photoSrc)}" alt="">` : `<div class="initial">${escapeHtml(initials(member.name))}</div>`}<div><h1>${escapeHtml(member.name)}</h1><div class="role">${escapeHtml(role)}</div></div></header>
-  <div class="meta">${member.department ? `<div><span>Department</span><strong>${escapeHtml(member.department)}</strong></div>` : ""}${member.year ? `<div><span>Year</span><strong>${escapeHtml(member.year)}</strong></div>` : ""}${member.position ? `<div><span>Position</span><strong>${escapeHtml(member.position)}</strong></div>` : ""}<div><span>Phone</span><strong>+${escapeHtml(member.phone)}</strong></div></div>
-  <h2>${statusFilter === "issued" ? "Issued books" : statusFilter === "returned" ? "Returned books" : "Complete book history"}</h2><table><thead><tr><th>Book</th><th>Issued date</th><th>Due date</th><th>Status</th></tr></thead><tbody>${records.length ? records.map(record => `<tr><td>${escapeHtml(record.book)}</td><td>${formatDate(record.issueDate)}</td><td>${formatDate(record.dueDate)}</td><td>${record.returned ? `Returned ${formatDate(record.returnedDate)}` : escapeHtml(statusFor(record).label)}</td></tr>`).join("") : `<tr><td colspan="4">No matching records.</td></tr>`}</tbody></table><div class="footer">AUCAS Library · ${escapeHtml(new Intl.DateTimeFormat("en-IN",{dateStyle:"long"}).format(new Date()))}</div></body></html>`);
-  printWindow.document.close();
-  printWindow.focus();
-  setTimeout(() => { printWindow.print(); }, 350);
+  const statusTitle = statusFilter === "issued" ? "Issued only" : statusFilter === "returned" ? "Returned only" : "All records";
+  pdf.setFont("helvetica","bold"); pdf.setFontSize(20); pdf.setTextColor(148,19,49);
+  pdf.text(member.name, 36, 112);
+  pdf.setFont("helvetica","normal"); pdf.setFontSize(11); pdf.setTextColor(90,99,119);
+  pdf.text(role || member.type, 36, 130);
+  pdf.setFillColor(248,245,246); pdf.roundedRect(pageWidth - 146, 100, 110, 110, 8, 8, "F");
+  if (photoSrc) {
+    try { pdf.addImage(photoSrc, photoSrc.startsWith("data:image/png") ? "PNG" : "JPEG", pageWidth - 141, 105, 100, 100); } catch (_) {}
+  }
+  pdf.setFont("helvetica","bold"); pdf.setFontSize(10); pdf.setTextColor(148,19,49);
+  pdf.text("Member details", 36, 158);
+  pdf.setFont("helvetica","normal"); pdf.setFontSize(9); pdf.setTextColor(45,55,72);
+  let detailY = 178;
+  if (member.department) { pdf.text(`Department: ${member.department}`,36,detailY); detailY += 16; }
+  if (member.year) { pdf.text(`Year: ${member.year}`,36,detailY); detailY += 16; }
+  if (member.position) { pdf.text(`Position: ${member.position}`,36,detailY); detailY += 16; }
+  pdf.text(`Phone: +${member.phone}`,36,detailY);
+  pdf.setFont("helvetica","bold"); pdf.setFontSize(12); pdf.setTextColor(148,19,49);
+  pdf.text(`Book history · ${statusTitle}`,36,242);
+  let y = 268;
+  pdf.setFillColor(148,19,49); pdf.rect(36,y-16,pageWidth-72,22,"F");
+  pdf.setTextColor(255,255,255); pdf.setFontSize(8);
+  pdf.text("BOOK",46,y-1); pdf.text("ISSUE DATE",260,y-1); pdf.text("RETURN DATE",375,y-1); pdf.text("STATUS",490,y-1);
+  y += 14;
+  pdf.setTextColor(45,55,72); pdf.setFont("helvetica","normal");
+  if (!records.length) {
+    pdf.text("No matching records.",46,y);
+  } else {
+    records.forEach(record => {
+      if (y > 780) { pdf.addPage(); y=50; }
+      pdf.text(String(record.book).slice(0,28),46,y);
+      pdf.text(formatDate(record.issueDate),260,y);
+      pdf.text(formatDate(record.dueDate),375,y);
+      pdf.text(record.returned ? "Returned" : statusFor(record).label,490,y);
+      pdf.setDrawColor(235,239,245); pdf.line(36,y+8,pageWidth-36,y+8); y += 28;
+    });
+  }
+  pdf.save(`AUCAS_${member.name.replace(/[^a-z0-9]+/gi,"-")}_${statusFilter}.pdf`);
+  showToast("Member PDF downloaded");
 }
 
 function closeMemberDetails() {
@@ -1035,6 +1100,31 @@ function applyPhotoCrop() {
   document.getElementById("photoPreview").innerHTML = `<img src="${photoData}" alt="Photo preview">`;
 }
 
+function openPhotoCropEditor() {
+  if (!photoSourceImage) return;
+  const modal = document.getElementById("cropModal");
+  document.getElementById("cropZoom").value = document.getElementById("photoZoom").value;
+  modal.classList.add("open");
+  modal.setAttribute("aria-hidden","false");
+  drawCropEditor();
+}
+
+function drawCropEditor() {
+  if (!photoSourceImage) return;
+  const canvas = document.getElementById("cropCanvas");
+  const context = canvas.getContext("2d");
+  const zoom = Number(document.getElementById("cropZoom").value);
+  const sourceSize = Math.min(photoSourceImage.naturalWidth, photoSourceImage.naturalHeight) / zoom;
+  const centeredX = (photoSourceImage.naturalWidth - sourceSize) / 2;
+  const centeredY = (photoSourceImage.naturalHeight - sourceSize) / 2;
+  const panLimitX = Math.max(0, (photoSourceImage.naturalWidth - sourceSize) / 2);
+  const panLimitY = Math.max(0, (photoSourceImage.naturalHeight - sourceSize) / 2);
+  const sourceX = Math.max(0, Math.min(photoSourceImage.naturalWidth-sourceSize, centeredX+photoPanX*panLimitX));
+  const sourceY = Math.max(0, Math.min(photoSourceImage.naturalHeight-sourceSize, centeredY+photoPanY*panLimitY));
+  context.clearRect(0,0,500,500);
+  context.drawImage(photoSourceImage, sourceX, sourceY, sourceSize, sourceSize, 0, 0, 500, 500);
+}
+
 photoInput.addEventListener("change", event => {
   const file = event.target.files[0];
   if (!file) return;
@@ -1054,8 +1144,35 @@ photoInput.addEventListener("change", event => {
 });
 
 document.getElementById("photoZoom").addEventListener("input", applyPhotoCrop);
+document.getElementById("cropZoom").addEventListener("input", () => {
+  document.getElementById("photoZoom").value = document.getElementById("cropZoom").value;
+  applyPhotoCrop();
+  drawCropEditor();
+});
+document.getElementById("applyCrop").addEventListener("click", () => {
+  applyPhotoCrop();
+  document.getElementById("cropModal").classList.remove("open");
+  document.getElementById("cropModal").setAttribute("aria-hidden","true");
+});
+const cropCanvas = document.getElementById("cropCanvas");
+let cropDragStart = null;
+cropCanvas.addEventListener("pointerdown", event => {
+  cropCanvas.setPointerCapture?.(event.pointerId);
+  cropDragStart = { x:event.clientX, y:event.clientY, panX:photoPanX, panY:photoPanY };
+});
+cropCanvas.addEventListener("pointermove", event => {
+  if (!cropDragStart) return;
+  photoPanX = Math.max(-1, Math.min(1, cropDragStart.panX+(event.clientX-cropDragStart.x)/250));
+  photoPanY = Math.max(-1, Math.min(1, cropDragStart.panY+(event.clientY-cropDragStart.y)/250));
+  drawCropEditor();
+});
+cropCanvas.addEventListener("pointerup", event => {
+  cropCanvas.releasePointerCapture?.(event.pointerId);
+  cropDragStart = null;
+});
 const photoPreview = document.getElementById("photoPreview");
 let photoDragStart = null;
+photoPreview.addEventListener("dblclick", openPhotoCropEditor);
 photoPreview.addEventListener("pointerdown", event => {
   if (!photoSourceImage) return;
   photoPreview.setPointerCapture?.(event.pointerId);
@@ -1149,6 +1266,21 @@ function closeMobileNavigation() {
 }
 
 document.addEventListener("click", async event => {
+  if (event.target.closest("[data-close-crop]")) {
+    document.getElementById("cropModal").classList.remove("open");
+    document.getElementById("cropModal").setAttribute("aria-hidden","true");
+  }
+  const emptyRecycle = event.target.closest("[data-empty-recycle]");
+  if (emptyRecycle) {
+    if (!confirm("Permanently clear all items in the Recycle Bin? This cannot be undone.")) return;
+    state.deleted = [];
+    state.deletedDepartments = [];
+    if (await saveData()) {
+      openRecycleBin();
+      render();
+      showToast("Recycle Bin cleared permanently");
+    }
+  }
   const profileMember = event.target.closest("[data-profile-member]");
   if (profileMember) {
     const member = state.members.find(item => item.id === profileMember.dataset.profileMember);
@@ -1369,6 +1501,7 @@ document.addEventListener("change", event => {
   if (event.target.id === "recordStatusFilter") { state.reportStatus = event.target.value; render(); }
   if (event.target.id === "recordDepartmentFilter") { state.reportDept = event.target.value; render(); }
   if (event.target.id === "departmentFilter") { state.deptFilter = event.target.value; render(); }
+  if (event.target.id === "yearFilter") { state.yearFilter = event.target.value; render(); }
   if (event.target.id === "memberSelect") updateMemberPreview();
   if (event.target.id === "memberTypeFilter") {
     refreshIssueMembers();
@@ -1447,9 +1580,27 @@ document.addEventListener("submit", async event => {
   showToast(`"${record.book}" issued and saved successfully`);
 });
 
-document.getElementById("globalSearch").addEventListener("input", event => {
+const globalSearchInput = document.getElementById("globalSearch");
+globalSearchInput.addEventListener("input", event => {
   state.search = event.target.value.trim().toLower();
   if (["home","students","teachers","books","records"].includes(state.page)) render();
+  if (state.page === "home" && state.search) {
+    requestAnimationFrame(() => {
+      const firstMatch = document.querySelector(".profile-directory-card.search-match");
+      firstMatch?.scrollIntoView({ block:"nearest", behavior:"smooth" });
+    });
+  }
+});
+
+globalSearchInput.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || !state.search) return;
+  const matches = state.members.filter(member =>
+    `${member.name} ${member.department || ""} ${member.position || ""} ${member.phone}`.toLowerCase().includes(state.search)
+  );
+  if (!matches.length) return;
+  state.page = "home";
+  render();
+  openMemberDetails(matches[0]);
 });
 
 document.getElementById("mobileMenu").addEventListener("click", () => {
