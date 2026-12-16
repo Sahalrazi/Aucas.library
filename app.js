@@ -34,6 +34,8 @@ const personForm = document.getElementById("personForm");
 const photoInput = document.getElementById("photoInput");
 let photoData = "";
 let photoSourceImage = null;
+let photoPanX = 0;
+let photoPanY = 0;
 let saveQueue = Promise.resolve();
 const privatePhotoUrls = new Map();
 const privatePhotoRequests = new Map();
@@ -818,6 +820,8 @@ function openPersonModal(type, member = null) {
   personForm.reset();
   photoData = "";
   photoSourceImage = null;
+  photoPanX = 0;
+  photoPanY = 0;
   document.getElementById("photoAdjust").hidden = true;
   editingMemberId = member?.id || null;
   personForm.elements.type.value = member?.type || type;
@@ -943,7 +947,7 @@ function openMemberDetails(member) {
       ${member.year ? `<div class="detail-row"><span>Year</span><strong>${escapeHtml(member.year)}</strong></div>` : ""}
       ${member.position ? `<div class="detail-row"><span>Position</span><strong>${escapeHtml(member.position)}</strong></div>` : ""}
       <div class="detail-row"><span>Phone</span><strong>+${escapeHtml(member.phone)}</strong></div>
-    </div><div class="detail-actions"><button class="button secondary" data-print-member="${member.id}" data-print-status="all">Print Profile</button><button class="button secondary" data-print-member="${member.id}" data-print-status="issued">Print Issued</button><button class="button secondary" data-print-member="${member.id}" data-print-status="returned">Print Returned</button><button class="button primary" data-detail-whatsapp="${member.id}">WhatsApp</button></div></div></div>
+    </div><div class="detail-actions"><label class="print-status"><span>Print history</span><select id="memberPrintStatus"><option value="all">All records</option><option value="issued">Issued only</option><option value="returned">Returned only</option></select></label><button class="button secondary" data-print-member="${member.id}" data-print-status="all">Print</button><button class="button primary" data-detail-whatsapp="${member.id}">WhatsApp</button></div></div></div>
     <div class="member-history"><div class="panel-header"><h2>Book history</h2><span>${records.length} record${records.length === 1 ? "" : "s"}</span></div><div class="table-wrap"><table><thead><tr><th>Book</th><th>Issued</th><th>Due</th><th>Status</th></tr></thead><tbody>${historyRows}</tbody></table></div></div>`;
   hydratePrivatePhotos(content);
   detailModal.classList.add("open");
@@ -1019,23 +1023,14 @@ function applyPhotoCrop() {
   canvas.height = 500;
   const context = canvas.getContext("2d");
   const zoom = Number(document.getElementById("photoZoom")?.value || 1);
-  const sourceRatio = photoSourceImage.naturalWidth / photoSourceImage.naturalHeight;
-  let sourceWidth = photoSourceImage.naturalWidth;
-  let sourceHeight = photoSourceImage.naturalHeight;
-  let sourceX = 0;
-  let sourceY = 0;
-  if (sourceRatio > 1) {
-    sourceWidth = sourceHeight;
-    sourceX = (photoSourceImage.naturalWidth - sourceWidth) / 2;
-  } else {
-    sourceHeight = sourceWidth;
-    sourceY = (photoSourceImage.naturalHeight - sourceHeight) / 2;
-  }
-  sourceWidth /= zoom;
-  sourceHeight /= zoom;
-  sourceX += (photoSourceImage.naturalWidth / zoom - sourceWidth) / 2;
-  sourceY += (photoSourceImage.naturalHeight / zoom - sourceHeight) / 2;
-  context.drawImage(photoSourceImage, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, 500, 500);
+  const sourceSize = Math.min(photoSourceImage.naturalWidth, photoSourceImage.naturalHeight) / zoom;
+  const centeredX = (photoSourceImage.naturalWidth - sourceSize) / 2;
+  const centeredY = (photoSourceImage.naturalHeight - sourceSize) / 2;
+  const panLimitX = Math.max(0, (photoSourceImage.naturalWidth - sourceSize) / 2);
+  const panLimitY = Math.max(0, (photoSourceImage.naturalHeight - sourceSize) / 2);
+  const sourceX = Math.max(0, Math.min(photoSourceImage.naturalWidth - sourceSize, centeredX + photoPanX * panLimitX));
+  const sourceY = Math.max(0, Math.min(photoSourceImage.naturalHeight - sourceSize, centeredY + photoPanY * panLimitY));
+  context.drawImage(photoSourceImage, sourceX, sourceY, sourceSize, sourceSize, 0, 0, 500, 500);
   photoData = canvas.toDataURL("image/jpeg", 0.88);
   document.getElementById("photoPreview").innerHTML = `<img src="${photoData}" alt="Photo preview">`;
 }
@@ -1059,6 +1054,30 @@ photoInput.addEventListener("change", event => {
 });
 
 document.getElementById("photoZoom").addEventListener("input", applyPhotoCrop);
+const photoPreview = document.getElementById("photoPreview");
+let photoDragStart = null;
+photoPreview.addEventListener("pointerdown", event => {
+  if (!photoSourceImage) return;
+  photoPreview.setPointerCapture?.(event.pointerId);
+  photoDragStart = { x: event.clientX, y: event.clientY, panX: photoPanX, panY: photoPanY };
+  photoPreview.classList.add("dragging");
+});
+photoPreview.addEventListener("pointermove", event => {
+  if (!photoDragStart || !photoSourceImage) return;
+  const rect = photoPreview.getBoundingClientRect();
+  photoPanX = Math.max(-1, Math.min(1, photoDragStart.panX + (event.clientX - photoDragStart.x) / Math.max(rect.width, 1)));
+  photoPanY = Math.max(-1, Math.min(1, photoDragStart.panY + (event.clientY - photoDragStart.y) / Math.max(rect.height, 1)));
+  applyPhotoCrop();
+});
+photoPreview.addEventListener("pointerup", event => {
+  photoPreview.releasePointerCapture?.(event.pointerId);
+  photoDragStart = null;
+  photoPreview.classList.remove("dragging");
+});
+photoPreview.addEventListener("pointercancel", () => {
+  photoDragStart = null;
+  photoPreview.classList.remove("dragging");
+});
 
 personForm.addEventListener("submit", async event => {
   event.preventDefault();
@@ -1137,7 +1156,8 @@ document.addEventListener("click", async event => {
   }
   const printMember = event.target.closest("[data-print-member]");
   if (printMember) {
-    await printMemberProfile(printMember.dataset.printMember, printMember.dataset.printStatus || "all");
+    const status = document.getElementById("memberPrintStatus")?.value || "all";
+    await printMemberProfile(printMember.dataset.printMember, status);
   }
   const pageButton = event.target.closest("[data-page]");
   if (pageButton) { state.page = pageButton.dataset.page; state.search = ""; state.deptFilter = ""; document.getElementById("globalSearch").value = ""; closeMobileNavigation(); render(); }
