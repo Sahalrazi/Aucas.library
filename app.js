@@ -493,6 +493,7 @@ function renderBooks() {
     <section class="issue-layout">
       <form class="panel issue-form" id="issueForm">
         <h2>Issue details</h2>
+        <div class="issue-success" id="issueSuccess" role="status" hidden></div>
         <div class="form-grid">
           <label class="field full"><span>Member type</span><select id="memberTypeFilter"><option value="">All members</option><option value="student" ${memberType === "student" ? "selected" : ""}>Student</option><option value="teacher" ${memberType === "teacher" ? "selected" : ""}>Teacher</option></select></label>
           <label class="field full" id="issueDepartmentField"><span>Department</span><select id="issueDepartment"><option value="">All departments</option>${state.departments.map(dept => `<option>${escapeHtml(dept)}</option>`).join("")}</select></label>
@@ -1580,20 +1581,44 @@ document.addEventListener("submit", async event => {
   const data = new FormData(event.target);
   const record = { id:`r${Date.now()}`, memberId:data.get("memberId"), book:data.get("book").trim(), issueDate:data.get("issueDate"), dueDate:data.get("dueDate"), returned:false };
   if (record.dueDate < record.issueDate) { showToast("Return date must be after the issue date"); return; }
+  const duplicate = state.records.some(item =>
+    item.memberId === record.memberId &&
+    item.book.trim().toLowerCase() === record.book.toLowerCase() &&
+    item.issueDate === record.issueDate &&
+    item.dueDate === record.dueDate &&
+    !item.returned
+  );
+  if (duplicate) {
+    showToast("This book is already issued to this member for the selected dates.");
+    const member = state.members.find(item => item.id === record.memberId);
+    if (member) {
+      window.alert(`"${record.book}" is already issued to ${member.name}. No duplicate record was added.`);
+    }
+    return;
+  }
+  const submitButton = event.target.querySelector('button[type="submit"]');
+  submitButton.disabled = true;
   state.records.push(record);
   if (!await saveData()) {
     state.records = state.records.filter(item => item.id !== record.id);
+    submitButton.disabled = false;
     return;
   }
   const member = state.members.find(item => item.id === record.memberId);
   state.pendingIssue = record.id;
   event.target.reset();
+  submitButton.disabled = false;
   const memberSelect = document.getElementById("memberSelect");
   if (memberSelect) {
     memberSelect.value = record.memberId;
   }
   updateMemberPreview();
-  showToast(`"${record.book}" issued and saved successfully`);
+  const success = document.getElementById("issueSuccess");
+  if (success) {
+    success.textContent = `✓ "${record.book}" was issued successfully to ${member?.name || "the selected member"}.`;
+    success.hidden = false;
+  }
+  showToast(`"${record.book}" issued successfully to ${member?.name || "member"}`);
 });
 
 const globalSearchInput = document.getElementById("globalSearch");
