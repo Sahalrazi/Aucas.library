@@ -33,6 +33,7 @@ const personModal = document.getElementById("personModal");
 const personForm = document.getElementById("personForm");
 const photoInput = document.getElementById("photoInput");
 let photoData = "";
+let photoSourceImage = null;
 let saveQueue = Promise.resolve();
 const privatePhotoUrls = new Map();
 const privatePhotoRequests = new Map();
@@ -282,7 +283,23 @@ function icon(name) {
 }
 
 function renderHome() {
-  renderDashboard();
+  const members = state.members.filter(member =>
+    !state.search || `${member.name} ${member.department || ""} ${member.position || ""} ${member.phone}`.toLowerCase().includes(state.search)
+  );
+  root.innerHTML = `
+    <div class="page-header"><div><p class="eyebrow">AUCAS Library profiles</p><h1>Home</h1><p>Open a member profile to view details and complete book history.</p></div></div>
+    <section class="profile-directory">
+      ${members.length ? members.map(member => {
+        const records = state.records.filter(record => record.memberId === member.id);
+        const active = records.filter(record => !record.returned).length;
+        return `<button type="button" class="profile-directory-card" data-profile-member="${member.id}">
+          ${avatar(member)}
+          <strong>${escapeHtml(member.name)}</strong>
+          <span>${escapeHtml(member.type === "teacher" ? (member.position || "Faculty") : `${member.department}${member.year ? ` · ${member.year}` : ""}`)}</span>
+          <small>${records.length} books · ${active} issued</small>
+        </button>`;
+      }).join("") : `<div class="panel empty-state"><strong>No profiles found</strong>Add a student or teacher to begin.</div>`}
+    </section>`;
 }
 
 function renderDashboard() {
@@ -460,7 +477,7 @@ function renderPeople(type) {
     <div class="page-header"><div><h1>${title}</h1><p>${isStudent && !state.deptFilter ? "Select a department to view members." : `${members.length} ${isStudent ? "students" : "teachers"} in the library system.`}</p></div><div class="header-actions">${isStudent && state.deptFilter ? `<button class="button secondary" id="exportDepartmentStudents">Export student list</button>` : ""}<button class="button secondary" id="openRecycleBin">Recycle Bin (${state.deleted.length})</button><button class="button primary" data-open-person="${type}">${icon("plus")} Add ${isStudent ? "Student" : "Teacher"}</button></div></div>
     <div class="toolbar"><div class="filters"><select class="filter-select" id="departmentFilter"><option value="" ${!state.deptFilter ? "selected":""}>Select Department</option>${departments.map(dept => `<option ${state.deptFilter === dept ? "selected":""}>${escapeHtml(dept)}</option>`).join("")}</select><button type="button" class="button secondary manage-departments" id="manageDepartments">+ Add Department</button></div></div>
     ${members.length ? `<div class="person-grid">${members.map(member => `
-      <article class="person-card">${avatar(member)}<h3>${escapeHtml(member.name)}</h3><p>${escapeHtml(member.department)}${member.year ? ` · ${escapeHtml(member.year)}` : ""}</p><div class="person-phone">+${escapeHtml(member.phone)}</div><div class="card-actions"><button class="small-button" data-view-member="${member.id}">View details</button><button class="small-button" data-edit-member="${member.id}">Edit</button><button class="small-button whatsapp" data-whatsapp="${member.id}">WhatsApp</button><button class="small-button danger-text" data-delete-member="${member.id}">Delete</button></div></article>
+      <article class="person-card">${avatar(member)}<h3>${escapeHtml(member.name)}</h3><p>${escapeHtml(isStudent ? `${member.department}${member.year ? ` · ${member.year}` : ""}` : (member.position || "Faculty"))}</p><div class="person-phone">+${escapeHtml(member.phone)}</div><div class="card-actions"><button class="small-button" data-view-member="${member.id}">View details</button><button class="small-button" data-edit-member="${member.id}">Edit</button><button class="small-button whatsapp" data-whatsapp="${member.id}">WhatsApp</button><button class="small-button danger-text" data-delete-member="${member.id}">Delete</button></div></article>
     `).join("")}</div>` : `<div class="panel empty-state"><strong>${isStudent && !state.deptFilter ? "Select a department" : "No members found"}</strong>${isStudent && !state.deptFilter ? "Choose BCA, BBA or another department to view students." : `Add a ${isStudent ? "student" : "teacher"} or change the department filter.`}</div>`}`;
 }
 
@@ -800,6 +817,8 @@ let editingMemberId = null;
 function openPersonModal(type, member = null) {
   personForm.reset();
   photoData = "";
+  photoSourceImage = null;
+  document.getElementById("photoAdjust").hidden = true;
   editingMemberId = member?.id || null;
   personForm.elements.type.value = member?.type || type;
   document.getElementById("photoPreview").innerHTML = `<svg viewBox="0 0 24 24"><path d="M20 21a8 8 0 0 0-16 0M12 13a5 5 0 1 0 0-10 5 5 0 0 0 0 10Z"/></svg>`;
@@ -807,10 +826,19 @@ function openPersonModal(type, member = null) {
   document.getElementById("personModalTitle").textContent = member ? `Edit ${member.type === "student" ? "Student" : "Teacher"}` : (type === "student" ? "Add Student" : "Add Teacher");
   const departmentSelect = personForm.elements.department;
   departmentSelect.innerHTML = `<option value="">Select department</option>${state.departments.map(department => `<option>${escapeHtml(department)}</option>`).join("")}`;
+  const positionSelect = personForm.elements.position;
+  const memberDepartment = document.querySelector(".member-department");
+  const teacherPosition = document.querySelector(".teacher-position");
+  const isTeacher = (member?.type || type) === "teacher";
+  memberDepartment.style.display = isTeacher ? "none" : "flex";
+  departmentSelect.required = !isTeacher;
+  teacherPosition.style.display = isTeacher ? "flex" : "none";
+  if (positionSelect) positionSelect.required = isTeacher;
   if (member) {
     personForm.elements.name.value = member.name;
-    departmentSelect.value = member.department;
+    departmentSelect.value = member.department || "";
     personForm.elements.year.value = member.year || "";
+    if (positionSelect) positionSelect.value = member.position || "";
     personForm.elements.phone.value = member.phone;
     if (member.photo) {
       photoData = member.photo;
@@ -902,10 +930,52 @@ function openMemberDetails(member) {
   const photo = member.photo
     ? `<div class="detail-photo"><img data-private-photo="${escapeHtml(member.photo)}" alt="${escapeHtml(member.name)}"></div>`
     : `<div class="detail-photo">${escapeHtml(initials(member.name))}</div>`;
-  content.innerHTML = `<div class="detail-profile">${photo}<div><h3>${escapeHtml(member.name)}</h3><p class="detail-role">${escapeHtml(member.type)} · ${escapeHtml(member.department)}</p><div class="detail-info"><div class="detail-row"><span>Department</span><strong>${escapeHtml(member.department)}</strong></div><div class="detail-row"><span>Year</span><strong>${escapeHtml(member.year || "Faculty")}</strong></div><div class="detail-row"><span>Phone</span><strong>+${escapeHtml(member.phone)}</strong></div></div><button class="button primary" style="width:100%;margin-top:18px" data-detail-whatsapp="${member.id}">Send WhatsApp Message</button></div></div>`;
+  const records = state.records.filter(record => record.memberId === member.id).slice().reverse();
+  const historyRows = records.length
+    ? records.map(record => `<tr><td>${escapeHtml(record.book)}</td><td>${formatDate(record.issueDate)}</td><td>${formatDate(record.dueDate)}</td><td>${record.returned ? `Returned ${formatDate(record.returnedDate)}` : escapeHtml(statusFor(record).label)}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="chart-empty">No books have been issued.</td></tr>`;
+  const memberRole = member.type === "teacher"
+    ? `${member.position || "Faculty"}${member.department ? ` · ${member.department}` : ""}`
+    : `${member.department}${member.year ? ` · ${member.year}` : ""}`;
+  content.innerHTML = `
+    <div class="detail-profile">${photo}<div><h3>${escapeHtml(member.name)}</h3><p class="detail-role">${escapeHtml(memberRole)}</p><div class="detail-info">
+      ${member.department ? `<div class="detail-row"><span>Department</span><strong>${escapeHtml(member.department)}</strong></div>` : ""}
+      ${member.year ? `<div class="detail-row"><span>Year</span><strong>${escapeHtml(member.year)}</strong></div>` : ""}
+      ${member.position ? `<div class="detail-row"><span>Position</span><strong>${escapeHtml(member.position)}</strong></div>` : ""}
+      <div class="detail-row"><span>Phone</span><strong>+${escapeHtml(member.phone)}</strong></div>
+    </div><div class="detail-actions"><button class="button secondary" data-print-member="${member.id}" data-print-status="all">Print Profile</button><button class="button secondary" data-print-member="${member.id}" data-print-status="issued">Print Issued</button><button class="button secondary" data-print-member="${member.id}" data-print-status="returned">Print Returned</button><button class="button primary" data-detail-whatsapp="${member.id}">WhatsApp</button></div></div></div>
+    <div class="member-history"><div class="panel-header"><h2>Book history</h2><span>${records.length} record${records.length === 1 ? "" : "s"}</span></div><div class="table-wrap"><table><thead><tr><th>Book</th><th>Issued</th><th>Due</th><th>Status</th></tr></thead><tbody>${historyRows}</tbody></table></div></div>`;
   hydratePrivatePhotos(content);
   detailModal.classList.add("open");
   detailModal.setAttribute("aria-hidden", "false");
+}
+
+async function printMemberProfile(memberId, statusFilter = "all") {
+  const member = state.members.find(item => item.id === memberId);
+  if (!member) return;
+  let photoSrc = "";
+  if (member.photo) {
+    if (member.photo.startsWith("data:image/")) photoSrc = member.photo;
+    else {
+      try { photoSrc = await loadPrivatePhoto(member.photo); } catch { photoSrc = ""; }
+    }
+  }
+  let records = state.records.filter(record => record.memberId === memberId).slice().reverse();
+  if (statusFilter === "issued") records = records.filter(record => !record.returned);
+  if (statusFilter === "returned") records = records.filter(record => record.returned);
+  const role = member.type === "teacher"
+    ? `${member.position || "Faculty"}${member.department ? ` · ${member.department}` : ""}`
+    : `${member.department || ""}${member.year ? ` · ${member.year}` : ""}`;
+  const printWindow = window.open("", "_blank", "noopener,noreferrer");
+  if (!printWindow) { showToast("Allow pop-ups to print the profile"); return; }
+  printWindow.document.write(`<!doctype html><html><head><title>${escapeHtml(member.name)} - AUCAS Library</title><style>
+    @page{size:A4;margin:14mm}body{font-family:Arial,sans-serif;color:#1d2433}header{display:flex;align-items:center;gap:20px;border-bottom:3px solid #941331;padding-bottom:14px}header img,.initial{width:110px;height:110px;border-radius:16px;object-fit:cover}.initial{display:grid;place-items:center;background:#fae9ed;color:#941331;font-size:42px;font-weight:800}h1{margin:0 0 5px;font-size:28px}.role{color:#941331;font-weight:700}.meta{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:18px 0} .meta div{border:1px solid #ddd;padding:10px;border-radius:8px}.meta span{display:block;color:#777;font-size:10px;text-transform:uppercase}h2{font-size:16px;margin:24px 0 8px}table{width:100%;border-collapse:collapse;font-size:11px}th{background:#941331;color:#fff;text-align:left}th,td{padding:9px;border:1px solid #ddd}tfoot td{font-weight:700}.footer{margin-top:18px;text-align:center;color:#777;font-size:10px}
+  </style></head><body><header>${photoSrc ? `<img src="${escapeHtml(photoSrc)}" alt="">` : `<div class="initial">${escapeHtml(initials(member.name))}</div>`}<div><h1>${escapeHtml(member.name)}</h1><div class="role">${escapeHtml(role)}</div></div></header>
+  <div class="meta">${member.department ? `<div><span>Department</span><strong>${escapeHtml(member.department)}</strong></div>` : ""}${member.year ? `<div><span>Year</span><strong>${escapeHtml(member.year)}</strong></div>` : ""}${member.position ? `<div><span>Position</span><strong>${escapeHtml(member.position)}</strong></div>` : ""}<div><span>Phone</span><strong>+${escapeHtml(member.phone)}</strong></div></div>
+  <h2>${statusFilter === "issued" ? "Issued books" : statusFilter === "returned" ? "Returned books" : "Complete book history"}</h2><table><thead><tr><th>Book</th><th>Issued date</th><th>Due date</th><th>Status</th></tr></thead><tbody>${records.length ? records.map(record => `<tr><td>${escapeHtml(record.book)}</td><td>${formatDate(record.issueDate)}</td><td>${formatDate(record.dueDate)}</td><td>${record.returned ? `Returned ${formatDate(record.returnedDate)}` : escapeHtml(statusFor(record).label)}</td></tr>`).join("") : `<tr><td colspan="4">No matching records.</td></tr>`}</tbody></table><div class="footer">AUCAS Library · ${escapeHtml(new Intl.DateTimeFormat("en-IN",{dateStyle:"long"}).format(new Date()))}</div></body></html>`);
+  printWindow.document.close();
+  printWindow.focus();
+  setTimeout(() => { printWindow.print(); }, 350);
 }
 
 function closeMemberDetails() {
@@ -942,17 +1012,53 @@ function whatsappUrl(member, record) {
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }
 
+function applyPhotoCrop() {
+  if (!photoSourceImage) return;
+  const canvas = document.createElement("canvas");
+  canvas.width = 500;
+  canvas.height = 500;
+  const context = canvas.getContext("2d");
+  const zoom = Number(document.getElementById("photoZoom")?.value || 1);
+  const sourceRatio = photoSourceImage.naturalWidth / photoSourceImage.naturalHeight;
+  let sourceWidth = photoSourceImage.naturalWidth;
+  let sourceHeight = photoSourceImage.naturalHeight;
+  let sourceX = 0;
+  let sourceY = 0;
+  if (sourceRatio > 1) {
+    sourceWidth = sourceHeight;
+    sourceX = (photoSourceImage.naturalWidth - sourceWidth) / 2;
+  } else {
+    sourceHeight = sourceWidth;
+    sourceY = (photoSourceImage.naturalHeight - sourceHeight) / 2;
+  }
+  sourceWidth /= zoom;
+  sourceHeight /= zoom;
+  sourceX += (photoSourceImage.naturalWidth / zoom - sourceWidth) / 2;
+  sourceY += (photoSourceImage.naturalHeight / zoom - sourceHeight) / 2;
+  context.drawImage(photoSourceImage, sourceX, sourceY, sourceWidth, sourceHeight, 0, 0, 500, 500);
+  photoData = canvas.toDataURL("image/jpeg", 0.88);
+  document.getElementById("photoPreview").innerHTML = `<img src="${photoData}" alt="Photo preview">`;
+}
+
 photoInput.addEventListener("change", event => {
   const file = event.target.files[0];
   if (!file) return;
   if (file.size > 2 * 1024 * 1024) { showToast("Please choose an image under 2 MB"); return; }
   const reader = new FileReader();
   reader.onload = () => {
-    photoData = reader.result;
-    document.getElementById("photoPreview").innerHTML = `<img src="${photoData}" alt="Preview">`;
+    const image = new Image();
+    image.onload = () => {
+      photoSourceImage = image;
+      document.getElementById("photoAdjust").hidden = false;
+      document.getElementById("photoZoom").value = "1";
+      applyPhotoCrop();
+    };
+    image.src = reader.result;
   };
   reader.readAsDataURL(file);
 });
+
+document.getElementById("photoZoom").addEventListener("input", applyPhotoCrop);
 
 personForm.addEventListener("submit", async event => {
   event.preventDefault();
@@ -981,8 +1087,9 @@ personForm.addEventListener("submit", async event => {
     Object.assign(member, {
       type,
       name: data.get("name").trim(),
-      department: data.get("department"),
+      department: type === "student" ? data.get("department") : "",
       year: type === "student" ? data.get("year") : "",
+      position: type === "teacher" ? data.get("position") : "",
       phone: data.get("phone").trim(),
       photo
     });
@@ -991,8 +1098,9 @@ personForm.addEventListener("submit", async event => {
       id: `m${Date.now()}`,
       type,
       name: data.get("name").trim(),
-      department: data.get("department"),
+      department: type === "student" ? data.get("department") : "",
       year: type === "student" ? data.get("year") : "",
+      position: type === "teacher" ? data.get("position") : "",
       phone: data.get("phone").trim(),
       photo
     };
@@ -1022,6 +1130,15 @@ function closeMobileNavigation() {
 }
 
 document.addEventListener("click", async event => {
+  const profileMember = event.target.closest("[data-profile-member]");
+  if (profileMember) {
+    const member = state.members.find(item => item.id === profileMember.dataset.profileMember);
+    if (member) openMemberDetails(member);
+  }
+  const printMember = event.target.closest("[data-print-member]");
+  if (printMember) {
+    await printMemberProfile(printMember.dataset.printMember, printMember.dataset.printStatus || "all");
+  }
   const pageButton = event.target.closest("[data-page]");
   if (pageButton) { state.page = pageButton.dataset.page; state.search = ""; state.deptFilter = ""; document.getElementById("globalSearch").value = ""; closeMobileNavigation(); render(); }
   if (event.target.closest("#settingsButton")) {
@@ -1312,7 +1429,7 @@ document.addEventListener("submit", async event => {
 
 document.getElementById("globalSearch").addEventListener("input", event => {
   state.search = event.target.value.trim().toLower();
-  if (["students","teachers","books","records"].includes(state.page)) render();
+  if (["home","students","teachers","books","records"].includes(state.page)) render();
 });
 
 document.getElementById("mobileMenu").addEventListener("click", () => {

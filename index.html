@@ -47,13 +47,13 @@
         </a>
 
         <nav class="main-nav" id="mobileNavigation" aria-label="Main navigation">
-          <button class="nav-item" data-page="home">
-            <svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/></svg>
-            <span>Home</span>
-          </button>
           <button class="nav-item active" data-page="dashboard">
             <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
             <span>Dashboard</span>
+          </button>
+          <button class="nav-item" data-page="home">
+            <svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9h-6v-6H9v6H3z"/></svg>
+            <span>Home</span>
           </button>
           <button class="nav-item" data-page="students">
             <svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm8-1 2 2 4-4"/></svg>
@@ -142,10 +142,12 @@
               <input type="file" name="photo" id="photoInput" accept="image/*" />
               Upload photo
             </label>
+            <label class="photo-adjust" id="photoAdjust" hidden><span>Crop / zoom</span><input id="photoZoom" type="range" min="1" max="2.5" value="1" step="0.05" /></label>
           </div>
           <div class="form-grid">
             <label class="field"><span>Full name</span><input name="name" required placeholder="Enter member name" /></label>
-            <label class="field"><span>Department</span><select name="department" required><option value="">Select department</option><option>BCA</option><option>BBA</option><option>BCOM</option><option>BSC</option><option>BA English</option><option>Other</option></select></label>
+            <label class="field teacher-position"><span>Position</span><select name="position"><option value="">Select position</option><option>Principal</option><option>Vice Principal</option><option>HOD</option><option>Assistant Professor</option><option>Office Staff</option></select></label>
+            <label class="field member-department"><span>Department</span><select name="department"><option value="">Select department</option><option>BCA</option><option>BBA</option><option>BCOM</option><option>BSC</option><option>BA English</option><option>Other</option></select></label>
             <label class="field student-year"><span>Year</span><select name="year"><option value="">Select year</option><option>First Year</option><option>Second Year</option><option>Third Year</option></select></label>
             <label class="field"><span>Phone number</span><input name="phone" required inputmode="tel" placeholder="+91 98765 43210" /></label>
           </div>
