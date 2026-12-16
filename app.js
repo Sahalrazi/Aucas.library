@@ -495,8 +495,9 @@ function renderBooks() {
         <h2>Issue details</h2>
         <div class="form-grid">
           <label class="field full"><span>Member type</span><select id="memberTypeFilter"><option value="">All members</option><option value="student" ${memberType === "student" ? "selected" : ""}>Student</option><option value="teacher" ${memberType === "teacher" ? "selected" : ""}>Teacher</option></select></label>
-          <label class="field full"><span>Department</span><select id="issueDepartment"><option value="">Select department</option>${state.departments.map(dept => `<option>${escapeHtml(dept)}</option>`).join("")}</select></label>
-          <label class="field full"><span>Student year</span><select id="issueYear"><option value="">All years</option><option>First Year</option><option>Second Year</option><option>Third Year</option></select></label>
+          <label class="field full" id="issueDepartmentField"><span>Department</span><select id="issueDepartment"><option value="">All departments</option>${state.departments.map(dept => `<option>${escapeHtml(dept)}</option>`).join("")}</select></label>
+          <label class="field full" id="issueYearField"><span>Student year</span><select id="issueYear"><option value="">All years</option><option>First Year</option><option>Second Year</option><option>Third Year</option></select></label>
+          <label class="field full" id="issuePositionField" hidden><span>Position</span><select id="issuePosition"><option value="">All positions</option><option>Principal</option><option>Vice Principal</option><option>HOD</option><option>Assistant Professor</option><option>Office Staff</option></select></label>
           <label class="field full"><span>Select member</span><select name="memberId" id="memberSelect" required><option value="">Choose department first</option></select></label>
           <label class="field full"><span>Book name</span><input name="book" list="catalogBooks" required placeholder="Enter the book title" /><datalist id="catalogBooks">${state.books.map(book => `<option value="${escapeHtml(book.name)}"></option>`).join("")}</datalist></label>
           <label class="field"><span>Issued date</span><input name="issueDate" type="date" required /></label>
@@ -510,6 +511,7 @@ function renderBooks() {
   const due = new Date(); due.setDate(due.getDate() + 14);
   document.querySelector('[name="issueDate"]').value = today;
   document.querySelector('[name="dueDate"]').value = due.toISOString().slice(0,10);
+  refreshIssueMembers();
 }
 
 function updateMemberPreview() {
@@ -529,13 +531,24 @@ function refreshIssueMembers() {
   const type = document.getElementById("memberTypeFilter")?.value || "";
   const department = document.getElementById("issueDepartment")?.value || "";
   const year = document.getElementById("issueYear")?.value || "";
+  const position = document.getElementById("issuePosition")?.value || "";
   const select = document.getElementById("memberSelect");
   if (!select) return;
-  const options = state.members.filter(member =>
-    (!type || member.type === type) &&
-    (!department || member.department === department) &&
-    (!year || member.year === year)
-  );
+  const departmentField = document.getElementById("issueDepartmentField");
+  const yearField = document.getElementById("issueYearField");
+  const positionField = document.getElementById("issuePositionField");
+  if (departmentField) departmentField.hidden = type === "teacher";
+  if (yearField) yearField.hidden = type === "teacher";
+  if (positionField) positionField.hidden = type !== "teacher" && type !== "";
+  const options = state.members.filter(member => {
+    if (type && member.type !== type) return false;
+    if (member.type === "teacher") {
+      return !position || member.position === position;
+    }
+    if (position) return false;
+    return (!department || member.department === department) &&
+      (!year || member.year === year);
+  });
   select.innerHTML = `<option value="">Choose a member</option>${options.map(member => `<option value="${member.id}">${escapeHtml(member.name)} — ${escapeHtml(member.year || "Faculty")}</option>`).join("")}`;
   updateMemberPreview();
 }
@@ -1510,6 +1523,9 @@ document.addEventListener("change", event => {
     refreshIssueMembers();
   }
   if (event.target.id === "issueYear") {
+    refreshIssueMembers();
+  }
+  if (event.target.id === "issuePosition") {
     refreshIssueMembers();
   }
 });
